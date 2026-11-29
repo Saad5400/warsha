@@ -575,6 +575,17 @@ export const EN = {
   tabsCloseUnsaved: (name: string) => `Close ${name} (unsaved)`,
   /** The tab strip's own "⋯", distinct from a row's More actions. */
   tabsMore: 'More',
+  mdPreviewOpen: 'Open Preview to the Side',
+  mdPreviewClose: 'Close Preview',
+  mdPreviewTitle: (name: string) => `Preview ${name}`,
+  mdPreviewEmpty: 'Nothing to preview yet — start writing and it shows up here.',
+  csvRows: (rows: number, cols: number) => `${rows.toLocaleString('en')} row${rows === 1 ? '' : 's'} × ${cols} column${cols === 1 ? '' : 's'}`,
+  csvShowingFirst: (shown: number, total: number) => `Showing the first ${shown.toLocaleString('en')} of ${total.toLocaleString('en')} rows.`,
+  csvSortBy: (col: string) => `Sort by ${col}`,
+  csvFilter: 'Filter rows',
+  consoleFigure: (n: number) => `Figure ${n}`,
+  consoleFigureSave: 'Save image',
+  consoleFigureOpen: 'Open image in a new tab',
 
   // ---- file and folder names the student types (App.validName) ----
   // Each one names the rule that was broken, never "invalid".
@@ -777,6 +788,8 @@ export const EN = {
   cmdFileNewFile: 'File: New File…',
   cmdFileSaveAll: 'File: Save All',
   cmdFileFormat: 'File: Format Document',
+  cmdPreviewToSide: 'Open Preview to the Side',
+  cmdPreviewOpen: 'Open Preview',
   cmdFileShareImage: 'Share: File as Image…',
   cmdFileDownload: 'Share: Download File',
   cmdFileImport: 'File: Import Project…',

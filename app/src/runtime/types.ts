@@ -40,6 +40,9 @@ export interface RunIO extends DebugIO {
    * `skipped` names files that could not come back (binary, or too large).
    */
   onFilesChanged?(change: FilesChange): void
+  /** OPTIONAL — a figure the program drew (matplotlib's plt.show() in a Python run): a base64 PNG
+   *  at 2x, its CSS size, and matplotlib's figure number. Shown in the console, in order with output. */
+  onFigure?(figure: { png: string; width?: number; height?: number; num: number }): void
   onExit(code: number | null): void
   /** OPTIONAL — only `kind: 'preview'` runtimes call this, handing the shell a full HTML document for the iframe, rebuilt every run. Console runtimes (Java, Python) ignore it; the preview's console output still flows through `onStdout`/`onStderr`. */
   onRender?(srcdoc: string): void

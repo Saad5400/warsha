@@ -6,7 +6,7 @@ import { RunControl, type RunControlState } from './RunControl'
 import { IconDebugAlt } from './ui/DebugIcons'
 import { formatKeys } from '../ui/keys'
 import { IconButton } from './ui/Button'
-import { IconClose, IconMore } from './ui/Icons'
+import { IconClose, IconMore, IconPreviewSide } from './ui/Icons'
 import { Menu, type MenuAnchor, type MenuItem } from './ui/Menu'
 import { LONG_PRESS_MS, LONG_PRESS_SLOP } from '../ui/longPress'
 import { COPY } from '../copy'
@@ -30,6 +30,8 @@ export interface TabsProps {
    * image…). The app-scoped rows live in the menu bar.
    */
   moreItems?: MenuItem[]
+  /** Markdown/CSV: VS Code's "Open Preview to the Side" (Ctrl+K V), a toggle here. */
+  previewControl?: { active: boolean; onToggle(): void }
 }
 
 // Bottom divider is an inset shadow, not a border (a border would eat into the 44px touch
@@ -86,7 +88,7 @@ const TAB_CLOSE_REVEAL =
  * unambiguous in greyscale and sunlight. Adds what was missing from a basic tab strip:
  * middle-click to close, Cmd/Ctrl+W, Close-others/-all, and a dirty dot that becomes a ×.
  */
-export function Tabs({ project, tabs, activePath, onSelect, onClose, onCloseMany, runControl, debugControl, moreItems }: TabsProps) {
+export function Tabs({ project, tabs, activePath, onSelect, onClose, onCloseMany, runControl, debugControl, moreItems, previewControl }: TabsProps) {
   const stripRef = useRef<HTMLDivElement>(null)
   const activeRef = useRef<HTMLDivElement>(null)
   const [menu, setMenu] = useState<{ anchor: MenuAnchor; path: string } | null>(null)
@@ -146,13 +148,24 @@ export function Tabs({ project, tabs, activePath, onSelect, onClose, onCloseMany
   // VS Code's Run/⋯ corner. Sits OUTSIDE [role="tablist"] so tab counts are unaffected,
   // and carries its own background/divider so the bar still reads as one piece.
   const trailing =
-    runControl || moreItems ? (
+    runControl || moreItems || previewControl ? (
       <div
         className={
           'flex items-center gap-1 flex-none px-1 bg-surface-2 ' +
           'shadow-[inset_0_-1px_0_0_var(--border-subtle)]'
         }
       >
+        {previewControl ? (
+          <IconButton
+            label={previewControl.active ? COPY.mdPreviewClose : COPY.mdPreviewOpen}
+            title={`${previewControl.active ? COPY.mdPreviewClose : COPY.mdPreviewOpen} (${formatKeys('Mod+K V')})`}
+            aria-pressed={previewControl.active}
+            className={previewControl.active ? 'text-text-1 bg-surface-4' : undefined}
+            onClick={previewControl.onToggle}
+          >
+            <IconPreviewSide size={18} />
+          </IconButton>
+        ) : null}
         {runControl ? <RunControl run={runControl} placement="tabs" /> : null}
         {debugControl?.can ? (
           <IconButton

@@ -367,6 +367,11 @@ export function useRunner(project: Project, buffer: ConsoleBuffer, entryPath: st
           clearProgress()
           buffer.write(t, 'err')
         },
+        onFigure: (f) => {
+          if (token.current !== mine) return
+          clearProgress()
+          buffer.image({ src: `data:image/png;base64,${f.png}`, width: f.width, height: f.height, label: f.num })
+        },
         // Only preview runtimes call this; shell loads it into the iframe, empty string blanks it (stopped page).
         onRender: (srcdoc) => {
           if (token.current === mine) setState((s) => ({ ...s, previewDoc: srcdoc === '' ? null : srcdoc }))

@@ -44,6 +44,9 @@ export interface RunIO extends DebugIO {
    * `skipped` names files that could not come back (binary, or too large).
    */
   onFilesChanged?(change: FilesChange): void
+  /** OPTIONAL — a figure the program drew (matplotlib's plt.show() in a Python run): a base64 PNG
+   *  at 2x, its CSS size, and matplotlib's figure number. Shown in the console, in order with output. */
+  onFigure?(figure: { png: string; width?: number; height?: number; num: number }): void
   /** 0 = clean exit, non-zero = program error, null = killed. Fires exactly once. */
   onExit(code: number | null): void
   /** OPTIONAL — progress from inside a run, not the boot before it: Python reports the packages a program imports (numpy, pandas) downloading before it starts. */

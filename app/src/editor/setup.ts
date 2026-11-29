@@ -34,6 +34,7 @@ import {
   indentOnInput,
   bracketMatching,
   language,
+  LanguageDescription,
   LanguageSupport,
   StreamLanguage,
   HighlightStyle,
@@ -57,6 +58,7 @@ import { completionSources, type CompletionLang } from './completions'
 import { hoverDocs } from './hoverDocs'
 import { debugExtension, debugTheme, lineNumberToggle, toggleBreakpointAtCursor } from './debugExt'
 import { linting, refreshLint } from './lint'
+import { csvRainbow } from './csv'
 import {
   DEFAULT_INDENT,
   detectIndent,
@@ -118,7 +120,7 @@ const DESK_KEY = `@media ${DESK_MEDIA}`
  * here rather than in runtime/index.ts because it is an editor concern (which
  * Lezer grammar to parse with), not a "which engine runs this" one.
  */
-export type EditorLang = 'java' | 'python' | 'csharp' | 'c' | 'html' | 'css' | 'javascript'
+export type EditorLang = 'java' | 'python' | 'csharp' | 'c' | 'html' | 'css' | 'javascript' | 'markdown' | 'json' | 'jsonc' | 'csv' | 'tsv'
 
 export function editorLangForPath(path: string): EditorLang | null {
   if (path.endsWith('.java')) return 'java'
@@ -134,6 +136,12 @@ export function editorLangForPath(path: string): EditorLang | null {
   if (/\.(svelte|vue)$/i.test(path)) return 'html'
   if (/\.css$/i.test(path)) return 'css'
   if (/\.(m?js|jsx|ts|tsx)$/i.test(path)) return 'javascript'
+  if (/\.(md|markdown|mdown|mkd)$/i.test(path)) return 'markdown'
+  // JSON with Comments — the files VS Code itself opens that way (tsconfig, .vscode/*, rc files).
+  if (/\.(jsonc|json5)$/i.test(path) || /(^|\/)(tsconfig|jsconfig)[^/]*\.json$/i.test(path) || /(^|\/)\.vscode\/[^/]+\.json$/i.test(path) || /(^|\/)\.(babelrc|eslintrc|prettierrc)$/i.test(path)) return 'jsonc'
+  if (/\.(json|ipynb|geojson|webmanifest)$/i.test(path)) return 'json'
+  if (/\.csv$/i.test(path)) return 'csv'
+  if (/\.tsv$/i.test(path)) return 'tsv'
   return null
 }
 
@@ -182,6 +190,14 @@ export const syntaxColors = HighlightStyle.define(
     { tag: [t.escape], color: '#D7BA7D' },
     { tag: [t.link, t.url], color: '#9CDCFE', textDecoration: 'underline' },
     { tag: [t.heading], color: '#569CD6', fontWeight: 'bold' },
+    // Markdown, as Dark+ colours it: bold/italic as type, inline code as a string, quotes as a comment.
+    { tag: [t.strong], fontWeight: 'bold' },
+    { tag: [t.emphasis], fontStyle: 'italic' },
+    { tag: [t.strikethrough], textDecoration: 'line-through' },
+    { tag: [t.monospace], color: '#CE9178' },
+    { tag: [t.quote], color: '#6A9955' },
+    { tag: [t.list], color: '#6796E6' },
+    { tag: [t.contentSeparator], color: '#808080' },
     { tag: [t.invalid], color: '#F44747' },
   ],
   { themeType: 'dark' },
@@ -1261,6 +1277,22 @@ class FindPanel implements Panel {
   }
 }
 
+/** A ```lang fence → the grammar for it, loaded on first sight (Markdown files and the preview). */
+function fencedLanguages(): LanguageDescription[] {
+  const of = (lang: EditorLang, alias: string[]) =>
+    LanguageDescription.of({ name: lang, alias, load: () => loadLanguage(lang) })
+  return [
+    of('java', []),
+    of('python', ['py', 'python3', 'ipython', 'ipython3']),
+    of('csharp', ['cs', 'c#']),
+    of('c', ['h', 'cpp', 'c++']),
+    of('html', ['htm', 'xml', 'svg', 'vue', 'svelte']),
+    of('css', []),
+    of('javascript', ['js', 'jsx', 'ts', 'tsx', 'typescript', 'mjs']),
+    of('json', ['jsonc', 'json5']),
+  ]
+}
+
 /** Lezer grammars are the bulk of the bundle, so they load on demand. */
 const langCache = new Map<EditorLang, LanguageSupport>()
 export async function loadLanguage(lang: EditorLang): Promise<LanguageSupport> {
@@ -1298,6 +1330,28 @@ export async function loadLanguage(lang: EditorLang): Promise<LanguageSupport> {
     case 'javascript':
       // jsx/typescript on so a .jsx or .ts a later phase adds still highlights.
       support = (await import('@codemirror/lang-javascript')).javascript({ jsx: true, typescript: true })
+      break
+    case 'markdown': {
+      // GFM (tables, task lists, strikethrough) plus fenced code coloured in its
+      // own language, the way VS Code's editor shows ```python blocks.
+      const md = await import('@codemirror/lang-markdown')
+      support = md.markdown({ base: md.markdownLanguage, codeLanguages: fencedLanguages(), addKeymap: true })
+      break
+    }
+    case 'json':
+      support = (await import('@codemirror/lang-json')).json()
+      break
+    case 'jsonc':
+      // lezer-json has no comments, so a tsconfig's // line would colour as an error;
+      // the legacy JSON mode reads them as comments. jsonCheck still validates the rest.
+      support = new LanguageSupport(StreamLanguage.define((await import('@codemirror/legacy-modes/mode/javascript')).json))
+      break
+    case 'csv':
+    case 'tsv':
+      // No grammar: columns are coloured by csvRainbow (editor/csv.ts), Rainbow CSV's look.
+      support = new LanguageSupport(StreamLanguage.define({ name: lang, token: (s) => (s.skipToEnd(), null) }), [
+        csvRainbow(lang === 'tsv' ? '\t' : ','),
+      ])
       break
   }
   langCache.set(lang, support)

@@ -15,6 +15,7 @@ import { createNotebook, isNotebookPath, parseCellPath, readableText, serializeN
 import { closeNotebooksExcept, closeNotebooksForSwitch, flushNotebooks, notebookDocument, notebookFileChanged, notebookModel, renameNotebook, revealCell, type DocumentIO } from './notebook/document'
 import { kernelLabel, notebookDebugOwner, runStatusOf, useOptionalSession } from './notebook/session'
 // The notebook UI (cells, outputs, markdown, math) loads the first time a notebook opens.
+const FilePreview = lazy(() => import('./components/FilePreview'))
 const NotebookView = lazy(() => import('./components/notebook/NotebookView').then((m) => ({ default: m.NotebookView })))
 
 import { extensionChoices, hasExtension, isWholeWithoutExtension, leafOf } from './naming'
@@ -81,6 +82,7 @@ import { FileIcon, type IconLang } from './components/ui/LangIcons'
 import { ImportDialog } from './components/ImportDialog'
 import { FileNotText } from './components/FileNotText'
 import { fileViewOf } from './fileView'
+import { previewKindOf } from './components/previewKind'
 import { AccountDialog } from './components/AccountDialog'
 import { ShareDialog } from './components/ShareDialog'
 import { QuickInput, type QuickCommand, type QuickInputMode } from './components/QuickInput'
@@ -1518,7 +1520,12 @@ function Ide({ report }: { report: CapabilityReport }) {
     async (path: string) => {
       const { name } = splitPath(path)
       flushNotebooks()
-      const file = new File([project.read(path) ?? ''], name, { type: isNotebookPath(path) ? 'application/x-ipynb+json' : 'text/plain' })
+      const text = project.read(path) ?? ''
+      // An image the project holds as a data: URL (a plot a program saved) downloads as the image.
+      const img = /^data:(image\/[\w+.-]+);base64,/.exec(text)
+      const file = img
+        ? new File([Uint8Array.from(atob(text.slice(img[0].length).replace(/\s+/g, '')), (c) => c.charCodeAt(0))], name, { type: img[1] })
+        : new File([text], name, { type: isNotebookPath(path) ? 'application/x-ipynb+json' : 'text/plain' })
       try {
         const result = await deliverFile(file)
         if (result === 'downloaded') notify(COPY.noteFileDownloaded(name))
@@ -2411,6 +2418,24 @@ function Ide({ report }: { report: CapabilityReport }) {
   // tab, never CodeMirror (fileView.ts).
   const activeView = activePath && !activeNotebook ? fileViewOf(activePath, activeContent) : 'text'
   const notText = activeView !== 'text' ? activePath : null
+  // Markdown/CSV preview (VS Code's Ctrl+K V / Ctrl+Shift+V), per file. 'side' splits the
+  // editor; 'full' shows the preview in its place. A phone has no room for a side, so it swaps.
+  const [previewModes, setPreviewModes] = useState<ReadonlyMap<string, 'side' | 'full'>>(() => new Map())
+  const previewable = !activeNotebook && !notText && previewKindOf(activePath) !== null ? activePath : null
+  const previewMode = previewable ? (previewModes.get(previewable) === 'full' || (narrow && previewModes.has(previewable)) ? 'full' : previewModes.get(previewable) ?? null) : null
+  const togglePreview = useCallback(
+    (mode: 'side' | 'full') => {
+      if (!previewable) return
+      setPreviewModes((cur) => {
+        const next = new Map(cur)
+        if (next.get(previewable) === mode || (narrow && next.has(previewable))) next.delete(previewable)
+        else next.set(previewable, mode)
+        return next
+      })
+    },
+    [previewable, narrow],
+  )
+  const readProjectFile = useCallback((p: string) => project.read(p), [project])
   // Open notebooks follow the tabs: closing a notebook's tab closes it (and frees its namespace).
   // A notebook shown as text is closed too: its session must not keep writing JSON under the
   // student's text edits.
@@ -2777,6 +2802,20 @@ function Ide({ report }: { report: CapabilityReport }) {
       keys: ['Shift+Alt+F'],
       enabled: () => canFormat(activePath),
       run: () => void formatActiveFile(),
+    },
+    {
+      id: 'markdown.showPreviewToSide',
+      title: COPY.cmdPreviewToSide,
+      keys: ['Mod+K V'],
+      enabled: () => previewable !== null,
+      run: () => togglePreview('side'),
+    },
+    {
+      id: 'markdown.showPreview',
+      title: COPY.cmdPreviewOpen,
+      keys: ['Mod+Shift+V'],
+      enabled: () => previewable !== null,
+      run: () => togglePreview('full'),
     },
     {
       id: 'edit.generate',
@@ -3581,6 +3620,7 @@ function Ide({ report }: { report: CapabilityReport }) {
                 debugControl={{ can: canDebugEntry && !runControl.busy, entry: runControl.entry, onDebug: startDebugging }}
                 // A notebook has its own ⋯ (which takes the share items): one menu, not two stacked (QA).
                 moreItems={activeNotebook ? undefined : deskMoreItems}
+                previewControl={previewable ? { active: previewMode !== null, onToggle: () => togglePreview(previewMode ? (previewModes.get(previewable) ?? 'side') : 'side') } : undefined}
               />
 
               {/* Breadcrumbs sit on the editor surface so the active tab reads into the code. */}
@@ -3597,7 +3637,7 @@ function Ide({ report }: { report: CapabilityReport }) {
                 onPointerDownCapture={(e) => {
                   lastPointerType.current = e.pointerType
                 }}
-                onContextMenu={activeNotebook || notText ? undefined : onEditorContextMenu}
+                onContextMenu={activeNotebook || notText || previewMode === 'full' ? undefined : onEditorContextMenu}
               >
                 {activeNotebook ? (
                   <Suspense fallback={<div className="flex-1 bg-surface-1" />}>
@@ -3637,7 +3677,8 @@ function Ide({ report }: { report: CapabilityReport }) {
                   <FileNotText path={notText} content={activeContent} view={activeView} onDownload={() => void downloadFile(notText)} />
                 ) : null}
                 {/* The file editor stays mounted under a notebook (it is a singleton the shell drives); hidden, it holds no file. */}
-                <div className={activeNotebook || notText ? 'hidden' : 'contents'}>
+                <div className={activeNotebook || notText ? 'hidden' : 'flex min-h-0 min-w-0 flex-1 flex-row'}>
+                <div className={previewMode === 'full' ? 'hidden' : 'contents'}>
                 <Editor
                   path={activeNotebook || notText ? null : activePath}
                   content={activeContent}
@@ -3671,6 +3712,15 @@ function Ide({ report }: { report: CapabilityReport }) {
                   onIndent={setIndentInfo}
                 />
                 </div>
+                {previewable && previewMode ? (
+                  <>
+                    {previewMode === 'side' ? <div aria-hidden className="w-px flex-none bg-border-subtle" /> : null}
+                    <Suspense fallback={<div className="min-w-0 flex-1 bg-surface-1" />}>
+                      <FilePreview path={previewable} content={activeContent} read={readProjectFile} onOpenFile={openFile} />
+                    </Suspense>
+                  </>
+                ) : null}
+                </div>
                 {/* VS Code's floating debug toolbar, over the editor while a session runs. */}
                 <DebugToolbar
                   belowBar={!!activeNotebook}
@@ -3689,7 +3739,7 @@ function Ide({ report }: { report: CapabilityReport }) {
                 />
                 {/* Touch only (desk:hidden) — the desktop editor has the right-click
                     menu. Quiet at rest, semi-transparent, above the home indicator. */}
-                {activePath && !activeNotebook && !notText ? (
+                {activePath && !activeNotebook && !notText && previewMode !== 'full' ? (
                   <button
                     ref={fabRef}
                     type="button"

@@ -30,10 +30,12 @@ export interface Segment {
 
 /** Finer than `EditorLang` — a headless parse must pick the exact dialect
  *  itself, since a TSX parse of plain JS reads `a < b` as a tag. */
-type GrammarKey = 'java' | 'python' | 'csharp' | 'c' | 'html' | 'css' | 'js' | 'jsx' | 'ts' | 'tsx'
+type GrammarKey = 'java' | 'python' | 'csharp' | 'c' | 'html' | 'css' | 'js' | 'jsx' | 'ts' | 'tsx' | 'json' | 'jsonc' | 'markdown'
 
 function grammarKeyForPath(path: string): GrammarKey | null {
   const lang = editorLangForPath(path)
+  // CSV is coloured by column, not by a grammar — a shared image of it is plain text.
+  if (lang === 'csv' || lang === 'tsv') return null
   if (lang !== 'javascript') return lang
   if (/\.tsx$/i.test(path)) return 'tsx'
   if (/\.jsx$/i.test(path)) return 'jsx'
@@ -86,6 +88,15 @@ async function parserFor(key: GrammarKey): Promise<CodeParser> {
       break
     case 'tsx':
       parser = (await import('@codemirror/lang-javascript')).tsxLanguage.parser
+      break
+    case 'json':
+      parser = (await import('@codemirror/lang-json')).jsonLanguage.parser
+      break
+    case 'jsonc':
+      parser = StreamLanguage.define((await import('@codemirror/legacy-modes/mode/javascript')).json).parser
+      break
+    case 'markdown':
+      parser = (await import('@codemirror/lang-markdown')).markdownLanguage.parser
       break
   }
   parserCache.set(key, parser)
