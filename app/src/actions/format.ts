@@ -15,6 +15,8 @@
 import { kernelFor, langForPath, runtimeFor } from '../runtime'
 import { maskMagicsForFormat } from '../notebook/magics'
 import { detectIndent } from '../editor/indentDisplay'
+import { editorLangForPath } from '../editor/setup'
+import { formatJson } from '../editor/jsonCheck'
 
 /** Thrown when a .py file is formatted before the student has ever run one —
  *  Pyodide is not booted, and booting it just to format would be a silent,
@@ -27,7 +29,8 @@ export class PythonBusyError extends Error {}
 /** True for any language `langForPath` recognises, not just Java/Python (the
  *  two `formatFile` handles) — other extensions pass here then throw there. */
 export function canFormat(path: string | null): boolean {
-  return path !== null && langForPath(path) !== null
+  // Plain JSON only: JSON with Comments would lose its comments to a re-print.
+  return path !== null && (langForPath(path) !== null || editorLangForPath(path) === 'json')
 }
 
 let javaFormatterPromise: Promise<{
@@ -101,5 +104,10 @@ export async function formatFile(path: string, source: string): Promise<string> 
   const lang = langForPath(path)
   if (lang === 'java') return formatJava(source)
   if (lang === 'python') return formatPython(path, source)
+  if (editorLangForPath(path) === 'json') {
+    // VS Code's JSON formatter keeps the file's indent; a flat one-liner gets two spaces.
+    const ind = detectIndent(source)
+    return formatJson(source, ind.tabs ? '\t' : /\n[ \t]/.test(source) ? ind.unit : 2)
+  }
   throw new Error(`Cannot format ${path}: unrecognised language.`)
 }

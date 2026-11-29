@@ -7,7 +7,7 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react'
-import type { ConsoleBuffer, ConsoleLine, ConsoleSnapshot } from '../console/buffer'
+import type { ConsoleBuffer, ConsoleImage, ConsoleLine, ConsoleSnapshot } from '../console/buffer'
 import type { LoadProgress } from '../runtime/types'
 import type { RunFailure, RunStatus } from '../hooks/useRunner'
 import { afterViewportSettles } from '../ui/viewport'
@@ -653,6 +653,7 @@ const Row = memo(function Row({ line, fresh }: { line: ConsoleLine; fresh?: bool
     // `data-fresh` is a one-shot fade, flipped off next snapshot; memo means a burst
     // (where nothing is ever marked fresh) re-renders nothing extra.
     <div data-kind={line.kind} data-fresh={fresh ? 'true' : undefined} className="console-row">
+      {line.image ? <FigureRow image={line.image} /> : (
       <span className="console-row__text">
         {line.segments.length === 0
           ? ' '
@@ -664,9 +665,49 @@ const Row = memo(function Row({ line, fresh }: { line: ConsoleLine; fresh?: bool
               </span>
             ))}
       </span>
+      )}
     </div>
   )
 })
+
+/** A plot, as a figure window would show it: white canvas at its own size (never wider than
+ *  the console), with Save and Open-in-a-new-tab on hover — the window's toolbar, cut to what
+ *  a browser can do. */
+function FigureRow({ image }: { image: ConsoleImage }) {
+  const name = COPY.consoleFigure(image.label)
+  const save = () => {
+    const a = document.createElement('a')
+    a.href = image.src
+    a.download = `figure_${image.label}.png`
+    a.click()
+  }
+  const open = () => {
+    // A data: URL can't be navigated to directly; a blob: URL of the same bytes can.
+    void fetch(image.src)
+      .then((r) => r.blob())
+      .then((b) => {
+        const url = URL.createObjectURL(b)
+        window.open(url, '_blank', 'noopener')
+        setTimeout(() => URL.revokeObjectURL(url), 60_000)
+      })
+  }
+  return (
+    <figure className="console-figure group relative my-1.5 inline-block max-w-full">
+      <img
+        src={image.src}
+        alt={name}
+        width={image.width}
+        height={image.height}
+        draggable={false}
+        className="block h-auto max-w-full rounded-sm bg-white"
+      />
+      <figcaption className="pointer-events-none absolute end-1 top-1 flex gap-1 opacity-0 transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100">
+        <button type="button" onClick={save} className="console-earlier">{COPY.consoleFigureSave}</button>
+        <button type="button" onClick={open} className="console-earlier">{COPY.consoleFigureOpen}</button>
+      </figcaption>
+    </figure>
+  )
+}
 
 /**
  * A run that couldn't start, as an actionable block — not a transcript row. A red line

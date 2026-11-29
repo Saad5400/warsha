@@ -356,6 +356,16 @@ async function boot() {
 
   pyodide.FS.mkdirTree(PROJECT_DIR)
   pyodide.registerJsModule('_warsha_dbg', debugBridge)
+  if (!kernelMode) {
+    // A program's plt.show(): each figure goes to the console as a PNG, in order with its
+    // prints (a notebook has its own inline backend, in kernel.js).
+    pyodide.registerJsModule('_warsha_plot', {
+      figure(png, width, height, num) {
+        self.postMessage({ type: 'figure', png, width: width || undefined, height: height || undefined, num: num | 0 })
+      },
+    })
+    pyodide.runPython(SCRIPT_PLOT)
+  }
   if (kernelMode) {
     pyodide.registerJsModule('_warsha_kernel_js', kernelBridge)
     if (intBuf) pyodide.setInterruptBuffer(intBuf)
@@ -393,6 +403,65 @@ async function boot() {
  * parse (an ErrorEvent with no message). `node --check src/worker.js` catches
  * it instantly; `npm run check` in this package does exactly that.
  */
+/* matplotlib for a program, the browser's stand-in for its plot window.
+ *
+ * Pyodide's own default backend draws into the page's DOM, which a worker does
+ * not have, so `plt.show()` in a .py file used to do nothing at all. This is Agg
+ * plus a show() that sends every open figure to the console (2x pixels for a
+ * phone's dense screen) and then closes it -- what a desktop show() does once
+ * its windows are closed. Output printed before show() is flushed first so the
+ * plot lands after it, not above it. Lives outside the project dir, so it is
+ * never one of the student's files; set before matplotlib is ever imported. */
+const SCRIPT_PLOT = `
+import os as _wpos, sys as _wpsys
+_wp_home = "/home/pyodide/.warsha"
+_wpos.makedirs(_wp_home, exist_ok=True)
+if _wp_home not in _wpsys.path:
+    _wpsys.path.append(_wp_home)
+with open(_wp_home + "/_warsha_plot_backend.py", "w") as _wpf:
+    _wpf.write(r"""
+from matplotlib.backends.backend_agg import FigureCanvasAgg as FigureCanvas
+from matplotlib.backend_bases import FigureManagerBase as FigureManager
+
+def show(*args, **kwargs):
+    import sys, io, base64
+    import matplotlib.pyplot as plt
+    import _warsha_plot
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.flush()
+        except Exception:
+            pass
+    for num in plt.get_fignums():
+        fig = plt.figure(num)
+        try:
+            buf = io.BytesIO()
+            fig.savefig(buf, format="png", dpi=fig.dpi * 2, bbox_inches="tight")
+            png = buf.getvalue()
+            w = h = 0
+            if png[:8] == b"\\x89PNG\\r\\n\\x1a\\n":
+                w = int.from_bytes(png[16:20], "big") // 2
+                h = int.from_bytes(png[20:24], "big") // 2
+            _warsha_plot.figure(base64.b64encode(png).decode("ascii"), w, h, num)
+        except Exception as e:
+            sys.stderr.write("[Warsha: could not draw figure " + str(num) + ": " + type(e).__name__ + ": " + str(e) + "]\\n")
+    plt.close("all")
+""")
+_wpos.environ["MPLBACKEND"] = "module://_warsha_plot_backend"
+del _wpf, _wp_home
+`
+
+/* Figures a run left open (drawn, never shown) must not appear in the next run's show(). */
+const PLOT_RESET = `
+import sys as _wprs
+if "matplotlib.pyplot" in _wprs.modules:
+    try:
+        _wprs.modules["matplotlib.pyplot"].close("all")
+    except Exception:
+        pass
+del _wprs
+`
+
 const RUNNER = String.raw`
 import json, linecache, os, shutil, sys, traceback
 
@@ -1173,6 +1242,22 @@ function decodeText(bytes) {
   }
 }
 
+const IMAGE_MIME = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', bmp: 'image/bmp' }
+const IMAGE_LIMIT_BYTES = 4 * 1024 * 1024
+
+function imageMimeOf(path) {
+  const m = /\.([a-z]+)$/i.exec(path)
+  return m ? IMAGE_MIME[m[1].toLowerCase()] ?? null : null
+}
+
+function imageDataUrl(path, bytes) {
+  const mime = imageMimeOf(path)
+  if (!mime || bytes.byteLength > IMAGE_LIMIT_BYTES) return null
+  let bin = ''
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000))
+  return `data:${mime};base64,${btoa(bin)}`
+}
+
 function listProjectFiles(dir, prefix, out) {
   const FS = pyodide.FS
   let names
@@ -1212,7 +1297,9 @@ function collectFileChanges(sent) {
     } catch {
       continue
     }
-    const text = decodeText(bytes)
+    // The project holds text, and an image in it is a data: URL (the image view reads those),
+    // so plt.savefig("plot.png") or PIL's img.save() comes back as a picture in its tab.
+    const text = decodeText(bytes) ?? imageDataUrl(rel, bytes)
     if (text === null) {
       skipped.push(rel)
       continue
@@ -1228,6 +1315,15 @@ function writeProjectFiles(files) {
     const full = `${PROJECT_DIR}/${path}`
     const dir = full.slice(0, full.lastIndexOf('/'))
     pyodide.FS.mkdirTree(dir)
+    // An image the project holds as a data: URL is bytes again on disk, so a program can open it.
+    const b64 = imageMimeOf(path) && /^data:image\/[\w+.-]+;base64,/.exec(content)
+    if (b64) {
+      const bin = atob(content.slice(b64[0].length).replace(/\s+/g, ''))
+      const bytes = new Uint8Array(bin.length)
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i)
+      pyodide.FS.writeFile(full, bytes)
+      continue
+    }
     pyodide.FS.writeFile(full, content, { encoding: 'utf8' })
   }
 }
@@ -1420,6 +1516,7 @@ async function runProgram(msg) {
     self.postMessage({ type: 'started' })
     resetFs()
     writeProjectFiles(msg.files)
+    pyodide.runPython(PLOT_RESET)
     const t0 = performance.now()
     // JSON, not an object: a JsProxy has no .get(), and undefined -> None.
     const status = runEntry(msg.entry, msg.debug ? JSON.stringify(msg.debug) : undefined)

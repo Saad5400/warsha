@@ -538,3 +538,13 @@ export const IconDuplicate = (p: IconProps) => (
     <path d="M4.5 12.5v-7a1 1 0 0 1 1-1h7" />
   </Icon>
 )
+
+/** VS Code's "Open Preview to the Side": a split pane with a lens on its right half. */
+export const IconPreviewSide = (p: IconProps) => (
+  <Icon {...p}>
+    <rect x="2.75" y="3.75" width="14.5" height="12.5" rx="1.5" />
+    <path d="M8.5 3.75v12.5" />
+    <circle cx="12.6" cy="9.3" r="2.1" />
+    <path d="M14.1 10.8l1.6 1.6" />
+  </Icon>
+)

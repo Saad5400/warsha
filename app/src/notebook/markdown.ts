@@ -23,6 +23,9 @@ import { texToMathML } from './tex'
 export interface MarkdownOptions {
   /** `attachment:name` → a data: URL from the cell's attachments. */
   attachment?(name: string): string | null
+  /** A relative image path (`diagram.png`, `../img/a.svg`) → a source for it, e.g. the
+   *  project file's own image. Null leaves the path as written. Markdown files' preview only. */
+  relativeImage?(path: string): string | null
   /** Highlighted HTML for a fenced block, or null to show it plain. */
   highlight?(code: string, lang: string): string | null
 }
@@ -58,6 +61,7 @@ export function safeUrl(raw: string, opts: MarkdownOptions, image: boolean): str
   if (url.startsWith('#')) return HEADING_FRAGMENT.test(url) ? url : null
   // Anything else with a scheme (javascript:, data:, vbscript:, file:, a made-up one) is refused.
   if (/^[^/?#]*:/.test(url)) return null
+  if (image && opts.relativeImage) return opts.relativeImage(url) ?? url
   return url
 }
 

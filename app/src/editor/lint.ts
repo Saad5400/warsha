@@ -6,6 +6,7 @@ import { COPY } from '../copy'
 import { isExtEnabled } from '../extensions/registry'
 import { scanStructural, OPEN_TO_CLOSE, type StructuralIssue } from './structuralScan'
 import type { EditorLang } from './setup'
+import { checkJson } from './jsonCheck'
 
 /**
  * The static-analysis layer — the red line under code the editor can already
@@ -391,6 +392,21 @@ export const foreignLines = Facet.define<(state: EditorState) => ReadonlySet<num
 })
 
 export function linting(lang: EditorLang | null) {
+  if (lang === 'json' || lang === 'jsonc') {
+    // VS Code's JSON service: its wording, at the exact character (editor/jsonCheck.ts).
+    const jsonc = lang === 'jsonc'
+    return linter(
+      (view) =>
+        checkJson(view.state.doc.toString(), jsonc).map((p) => ({
+          from: Math.min(p.from, view.state.doc.length),
+          to: Math.min(p.to, view.state.doc.length),
+          severity: p.severity,
+          source: 'json',
+          message: p.message,
+        })),
+      { delay: LINT_DELAY },
+    )
+  }
   if (!lang || !LINTED.has(lang)) return []
   // `isExtEnabled` is read per lint pass (not captured), so toggling the
   // Beginner helper takes effect as soon as the lint re-runs. A plain

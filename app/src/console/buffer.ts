@@ -29,8 +29,21 @@ export interface Segment {
   text: string
 }
 
+/** A figure a program drew (matplotlib's plt.show() in a .py run) — shown inline, as a plot window would. */
+export interface ConsoleImage {
+  /** A data:image/png URL. */
+  src: string
+  /** CSS pixels (the PNG is drawn at 2x for dense screens). */
+  width?: number
+  height?: number
+  /** matplotlib's figure number, for "Figure 1". */
+  label: number
+}
+
 export interface ConsoleLine {
   id: number
+  /** A figure row instead of text (segments empty). */
+  image?: ConsoleImage
   segments: Segment[]
   /** Row-level styling: 'err' if any segment is stderr, else the opening kind. */
   kind: LineKind
@@ -178,6 +191,34 @@ export class ConsoleBuffer {
     this.schedule()
   }
 
+  /** A figure on its own row; an open line (a print with no newline) is closed first. */
+  image(img: ConsoleImage) {
+    const last = this.lines[this.lines.length - 1]
+    if (last && !last.complete) this.lines[this.lines.length - 1] = { ...last, complete: true }
+    this.lines.push({ id: this.nextId++, segments: [], kind: 'out', complete: true, image: img })
+    // Counted at full size: twenty plots is a lot of heap, and the cap is what keeps a
+    // plotting loop from taking the tab down.
+    this.chars += img.src.length
+    this.trimImages()
+    this.trim()
+    this.schedule()
+  }
+
+  /** Only so many figures stay: the oldest are dropped first, the text around them kept. */
+  private trimImages() {
+    let budget = MAX_CHARS / 2
+    for (let i = this.lines.length - 1; i >= 0; i--) {
+      const img = this.lines[i].image
+      if (!img) continue
+      budget -= img.src.length
+      if (budget < 0) {
+        this.chars -= img.src.length
+        this.lines[i] = { ...this.lines[i], image: undefined, segments: [{ kind: 'meta', text: `[Figure ${img.label} — removed to save memory]` }] }
+        this.truncated = true
+      }
+    }
+  }
+
   /** A whole line, newline implied. */
   line(text: string, kind: LineKind = 'out') {
     this.write(text.endsWith('\n') ? text : text + '\n', kind)
@@ -219,7 +260,7 @@ export class ConsoleBuffer {
    * reveal hasn't caught up to.
    */
   toText(): string {
-    const body = this.lines.map((l) => l.segments.map((s) => s.text).join('')).join('\n')
+    const body = this.lines.map((l) => (l.image ? `[Figure ${l.image.label}]` : l.segments.map((s) => s.text).join(''))).join('\n')
     return this.truncated ? `[earlier output hidden — ${MAX_LINES}-line limit]\n${body}` : body
   }
 
@@ -282,7 +323,7 @@ export class ConsoleBuffer {
 }
 
 function lineLength(line: ConsoleLine): number {
-  let n = 0
+  let n = line.image ? line.image.src.length : 0
   for (const s of line.segments) n += s.text.length
   return n
 }

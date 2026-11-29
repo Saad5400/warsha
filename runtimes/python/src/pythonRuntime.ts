@@ -66,6 +66,7 @@ type FromWorker =
   | { type: 'output'; kind: CellOutputKind; output: Record<string, unknown> }
   | { type: 'clear-output'; wait: boolean }
   | { type: 'kernel-restarted'; id: number }
+  | { type: 'figure'; png: string; width?: number; height?: number; num: number }
 
 export interface PythonRuntimeOptions {
   /**
@@ -493,6 +494,10 @@ export class PythonRuntime implements Runtime, NotebookKernel {
 
       case 'stderr':
         this.active?.io.onStderr(msg.text)
+        return
+
+      case 'figure':
+        this.active?.io.onFigure?.({ png: msg.png, width: msg.width, height: msg.height, num: msg.num })
         return
 
       case 'started':

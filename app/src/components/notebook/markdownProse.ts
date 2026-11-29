@@ -41,7 +41,7 @@ let python: LanguageSupport | null = null
 let styled = false
 
 /** syntaxColors' classes exist only once an editor has mounted them; do it once for markdown code blocks too. */
-function ensureSyntaxStyles() {
+export function ensureSyntaxStyles() {
   if (styled) return
   styled = true
   new EditorView({ extensions: [syntaxHighlighting(syntaxColors)] }).destroy()
