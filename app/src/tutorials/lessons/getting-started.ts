@@ -26,8 +26,8 @@ export const gettingStarted: Tutorial = {
     {
       title: { en: 'Your projects home', ar: 'صفحة مشاريعك' },
       body: {
-        en: 'Every time you open Warsha you land here — a grid of your projects. Nothing you make is uploaded anywhere; it all stays on this device.',
-        ar: 'في كل مرة تفتح فيها ورشة تصل إلى هنا — شبكة بمشاريعك. لا يُرفع أي شيء تصنعه إلى أي مكان؛ يبقى كله على هذا الجهاز.',
+        en: 'Open Warsha to find the projects saved on this device. Signing in lets you back up projects to your account, and starting a live session shares that project with the room.',
+        ar: 'عند فتح ورشة تظهر المشاريع المحفوظة على جهازك. يتيح تسجيل الدخول نسخ مشاريعك إلى حسابك، وعند بدء جلسة تعاون تشارك مشروع الجلسة مع المشاركين فيها.',
       },
       shot: 'home',
       alt: {
