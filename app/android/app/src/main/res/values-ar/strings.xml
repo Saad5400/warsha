@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">ورشة</string>
+    <string name="title_activity_main">ورشة</string>
+    <string name="update_webview">حدّث Android System WebView لفتح ورشة على هذا الجهاز.</string>
+</resources>

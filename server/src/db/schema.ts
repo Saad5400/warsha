@@ -73,3 +73,9 @@ export type DeviceRecord = typeof devices.$inferSelect
 export type UserRecord = typeof users.$inferSelect
 export type SessionRecord = typeof sessions.$inferSelect
 export type DocAclRecord = typeof docAcl.$inferSelect
+
+// The database and object store cannot commit together. Keep deletion work
+// durably until S3 confirms it, including across process restarts.
+export const pendingBlobDeletes = pgTable('pending_blob_deletes', {
+  key: text('key').primaryKey(),
+})

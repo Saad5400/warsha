@@ -200,6 +200,10 @@ headers. On hosts where you cannot set headers, the bundled
 [coi-serviceworker](https://github.com/gzuidhof/coi-serviceworker) supplies them from a
 service worker instead.
 
+## Android and iOS
+
+Warsha also ships as a Capacitor app. From `app/`, run `npm ci` and `npm run mobile:sync` to prepare both native projects. The mobile guide covers device builds, runtime support, signing, account deletion and store submission. [Mobile guide](docs/MOBILE.md)
+
 ## Project layout
 
 ```

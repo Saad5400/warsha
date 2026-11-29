@@ -55,6 +55,8 @@ RUN cd app && npm ci
 # Unset is fine and is the normal case: vite.config.ts defaults to production,
 # so a plain build is always shippable. Set this build arg only when deploying
 # to a different hostname — a preview environment, a fork, a rename.
+ARG WARSHA_ANDROID_CERT_SHA256
+ARG WARSHA_APPLE_TEAM_ID
 ARG WARSHA_ORIGIN
 ENV WARSHA_ORIGIN=${WARSHA_ORIGIN}
 

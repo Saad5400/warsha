@@ -1,0 +1,8 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Warsha</string>
+    <string name="title_activity_main">Warsha</string>
+    <string name="package_name">sa.sb.warsha</string>
+    <string name="custom_url_scheme">sa.sb.warsha</string>
+    <string name="update_webview">Update Android System WebView to open Warsha on this device.</string>
+</resources>

@@ -14,14 +14,15 @@ Two words are used precisely throughout:
   redistributing them. What remains is a use-permission question (are our users allowed
   to use it?) plus a privacy consequence (the third party sees the request).
 
-Last reviewed: 2026-08-06.
+Mobile distribution notes updated 2026-11-30.
 
 ## Summary table
 
 | Component | Version | License | Role in Warsha | How it reaches the user | Redistribution status |
 |---|---|---|---|---|---|
 | [CheerpJ](https://cheerpj.com/) (Leaning Technologies) | 4.x | **Proprietary** — CheerpJ Community License (free tier) | Java runtime: runs student Java code in the browser | **CDN-loaded** from `cjrtnc.leaningtech.com` | Not redistributed by us. Self-hosting is *prohibited* on the free tier — see below |
-| [Pyodide](https://pyodide.org/) | 0.27.x | [MPL-2.0](https://github.com/pyodide/pyodide/blob/main/LICENSE) | Python runtime: CPython + stdlib compiled to WebAssembly | **CDN-loaded** from `cdn.jsdelivr.net` (self-hosting permitted) | Not currently redistributed; we may bundle it later — MPL-2.0 allows this |
+| [Capacitor Updater](https://github.com/Cap-go/capacitor-updater) | 8.51.25 | MPL-2.0 | Checks signed web maintenance bundles and rolls back failed starts | Bundled in the native shells | Unmodified plugin, license included in the app |
+| [Pyodide](https://github.com/pyodide/pyodide/tree/314.0.3) | 314.0.3 | [MPL-2.0](https://github.com/pyodide/pyodide/blob/main/LICENSE) | Python runtime: CPython + stdlib compiled to WebAssembly | **Bundled** in Android/iOS, CDN-loaded on the web | Unmodified interpreter, loader and standard library. Mobile distributions include the Pyodide and CPython licenses |
 | [CodeMirror 6](https://codemirror.net/) | 6.x | [MIT](https://github.com/codemirror/dev/blob/main/LICENSE) | Code editor (editing, syntax highlighting, search) | **Bundled** via npm into our JS build | Redistributed — MIT notice must be preserved |
 | [fflate](https://github.com/101arrowz/fflate) | 0.8.x | [MIT](https://github.com/101arrowz/fflate/blob/master/LICENSE) | Zip/unzip for project import and export | **Bundled** via npm into our JS build | Redistributed — MIT notice must be preserved |
 | [coi-serviceworker](https://github.com/gzuidhof/coi-serviceworker) | 0.1.x | [MIT](https://github.com/gzuidhof/coi-serviceworker/blob/master/LICENSE) | Injects COOP/COEP headers via a service worker so cross-origin isolation (and therefore `SharedArrayBuffer`) works on static hosts like GitHub Pages | **Bundled** — copied into our static output, **modified**: Warsha added an offline caching layer around it (the COOP/COEP transform is unchanged). MIT permits modification | Redistributed — MIT notice preserved; modification noted in the file header |

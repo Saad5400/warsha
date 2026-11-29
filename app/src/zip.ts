@@ -1,3 +1,4 @@
+import { nativeBuild, exportNativeFile } from './mobile'
 import { unzipSync, zipSync, strToU8, strFromU8 } from 'fflate'
 import type { FsSnapshot } from './fs/types'
 
@@ -42,7 +43,7 @@ export interface ZipImportResult {
   skipped: Array<{ path: string; reason: 'binary' | 'unsafe-path' | 'too-large' }>
 }
 
-export function exportZip(snap: FsSnapshot, name = 'warsha-project.zip') {
+export async function exportZip(snap: FsSnapshot, name = 'warsha-project.zip') {
   const entries: Record<string, Uint8Array> = {}
   for (const f of snap.files) entries[f.path] = strToU8(f.content)
   // Empty folders survive the round-trip as bare directory entries.
@@ -51,6 +52,7 @@ export function exportZip(snap: FsSnapshot, name = 'warsha-project.zip') {
   }
   const zipped = zipSync(entries, { level: 6 })
   const blob = new Blob([zipped as unknown as BlobPart], { type: 'application/zip' })
+  if (nativeBuild) return exportNativeFile(new File([blob], name, { type: blob.type }), 'save')
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
   a.href = url

@@ -24,15 +24,18 @@ CheerpJ (Leaning Technologies Ltd.) — https://cheerpj.com/
 Eclipse Compiler for Java (ECJ), org.eclipse.jdt:ecj — Eclipse Foundation
     Licensed under the Eclipse Public License 2.0 (EPL-2.0).
     https://www.eclipse.org/legal/epl-2.0/
-    Version 3.26.0, unmodified, fetched from Maven Central at build time by
+    Version 3.46.0, unmodified, fetched from Maven Central at build time by
     runtimes/java/fetch-compiler.sh and deployed as a static asset. Sources for
     the same version are available at the same Maven coordinates
-    (ecj-3.26.0-sources.jar).
+    (ecj-3.46.0-sources.jar).
 
 Pyodide — https://pyodide.org/
     Licensed under the Mozilla Public License 2.0 (MPL-2.0).
     https://github.com/pyodide/pyodide/blob/main/LICENSE
-    Loaded unmodified from a CDN at runtime; not modified by Warsha.
+    Android and iOS bundle the unmodified Pyodide 314.0.3 interpreter and
+    CPython 3.14.0 standard library. The website loads Pyodide from its CDN.
+    Corresponding source: https://github.com/pyodide/pyodide/tree/314.0.3
+    and https://github.com/python/cpython/tree/v3.14.0.
 
 CodeMirror 6 — https://codemirror.net/
     Copyright (C) by Marijn Haverbeke and others. Licensed under the MIT License.
@@ -51,3 +54,8 @@ React — https://react.dev/
 
 Tailwind CSS — https://tailwindcss.com/
     Copyright (c) Tailwind Labs, Inc. MIT License.
+
+Capacitor Updater — Capgo
+    The mobile clients include the open-source native updater in manual mode.
+    Source: https://github.com/Cap-go/capacitor-updater
+    The package license is distributed in licenses/CapacitorUpdater.txt.

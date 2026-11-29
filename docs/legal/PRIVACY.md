@@ -1,6 +1,6 @@
 # Privacy
 
-**Short version: your code stays on your device. We count anonymous visits, a short list
+**Short version: local projects run on your device. Cloud backup and collaboration send the projects you use with those features to Warsha. We count anonymous visits, a short list
 of anonymous actions — which language was started, whether a program ran — and how fast
 the page loaded. Never what you wrote. Warsha also records anonymous playbacks of visits
 to the website, with the text on the page masked before it leaves your browser, so a
@@ -9,7 +9,7 @@ button that does nothing on a real tablet can be looked at rather than guessed a
 whether or not you do.**
 
 This page is written to be readable by students and parents, not just lawyers. Last
-updated 2026-09-18.
+updated 2026-11-30. The bilingual policy for the native apps and the web is available at [/privacy.html](https://warsha.sb.sa/privacy.html).
 
 ## What Warsha is
 
@@ -21,9 +21,9 @@ separate, shorter list — see the [README](../../README.md#browser-support).)
 
 ## What we collect
 
-Anonymous counts. Never your work.
+Website analytics collect usage counts. Account and collaboration features also use the data described below.
 
-- **No accounts.** There is no sign-up, no email address, no password, no profile.
+- **Optional accounts.** Signing up sends an email and password over HTTPS. Warsha retains the email, a password hash and session records. Anonymous collaboration creates a device token.
 - **Anonymous visit counts.** Warsha counts how many people open the site. It uses
   [Umami](https://umami.is), an open-source analytics tool that we run ourselves on our
   own server — not Google Analytics, and not an advertising network. It sets **no
@@ -78,9 +78,7 @@ Anonymous counts. Never your work.
   A replay still shows the shape of a session — the layout, where a finger went, which
   buttons were pressed. We think that is worth being explicit about rather than
   describing it as "anonymous usage data".
-- **No code uploads.** Your programs are never sent to us. Warsha itself is a set of
-  static files, and no server ever receives your work. What you type, what your program
-  prints, and the errors you get are never transmitted anywhere.
+- **Optional cloud projects.** Warsha stores account-owned cloud projects and collaboration snapshots. Room participants can receive project files and editing state. Ordinary local program execution runs on the device.
 - **No teacher dashboard, no grades, no submissions.** Warsha does not report your
   activity to anyone: not to us, not to a school, not to a parent. The counts above cannot
   be broken down to an individual student, because nothing distinguishes one.
@@ -116,10 +114,8 @@ On your device, by your browser, in two places:
 Two practical consequences worth knowing:
 
 - If you clear your browser's site data for Warsha, or use "private/incognito" browsing,
-  or uninstall the browser, **your projects are deleted and we cannot recover them.** We
-  never had a copy.
-- Your work does **not** follow you to another device or another browser. Use **Export**
-  to download a `.zip` if you want to move it or keep a backup.
+  or uninstall the browser, local-only projects can be lost.
+- Sign in to access cloud projects on another device, or export a ZIP to transfer a local project. Account deletion is available in the Account panel and at [/delete-account/](https://warsha.sb.sa/delete-account/).
 
 ## A mistake we found and fixed
 
@@ -143,8 +139,7 @@ device" and stopped. That would not be quite true either, so here are two more n
 
 **1. The Java and Python engines are downloaded from other companies' servers.**
 
-Warsha does not include the Java and Python engines itself. Your browser downloads them
-when you first run a program:
+The website loads the engines on demand. The native apps bundle the Python interpreter and standard library.
 
 - The Java engine (**CheerpJ**, by Leaning Technologies) is downloaded from
   `cjrtnc.leaningtech.com`.
@@ -166,27 +161,7 @@ over it and no way to take it back.
 
 ## Children and students
 
-Warsha is intended for use by students, including children. That is exactly why it is
-built this way: there is no account to create, no personal information to enter, and
-nothing for us to store, lose, or misuse. Warsha never asks for a name, age, email
-address, school, or location, and it has no chat, comments, uploads, or any other way for
-users to contact each other or be contacted.
-
-Warsha asks for no personal information, stores no identifier that follows a user between
-visits, and keeps no record that can be traced back to one student. So the concerns that
-privacy laws such as the **GDPR** (Europe), **COPPA** (United States), and Saudi Arabia's
-**PDPL** exist to address — collecting children's data, profiling, advertising to minors,
-transferring personal information, obtaining parental consent for data collection — do not
-arise in Warsha's own operation. The counts described above are anonymous and cookieless,
-which is the category of measurement those laws treat most leniently, and none of them
-carry anything a student wrote, but we would rather describe them to you plainly than
-leave them unmentioned. **We are not claiming a formal certification, audit, or
-compliance approval from any authority**, and nothing here is legal advice to a school. If
-your school or district needs a formal privacy assessment before adopting Warsha, the
-answer is easier than usual: point them at this page, at
-[THIRD-PARTY.md](./THIRD-PARTY.md), and at the source code, which they are free to read
-and to host themselves. A school that wants to eliminate even the two nuances above can
-review its own hosting and network arrangements against them.
+Students can work locally without an account. Schools and families using cloud backup or collaboration should consider who can open shared invitations and which projects are assigned to a signed-in account on shared devices. The mobile apps omit website analytics and replay. The bilingual policy describes account deletion, recipients and the developer's support channel.
 
 ## Changes
 

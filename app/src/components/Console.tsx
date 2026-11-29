@@ -1,3 +1,6 @@
+import { nativeBuild, exportNativeFile } from '../mobile'
+import { isCancelled } from '../actions/deliver'
+import { useToast } from './ui/Toast'
 import {
   memo,
   useCallback,
@@ -675,13 +678,24 @@ const Row = memo(function Row({ line, fresh }: { line: ConsoleLine; fresh?: bool
  *  a browser can do. */
 function FigureRow({ image }: { image: ConsoleImage }) {
   const name = COPY.consoleFigure(image.label)
+  const notify = useToast()
+  const exportFigure = async (action: 'save' | 'share') => {
+    try {
+      const blob = await (await fetch(image.src)).blob()
+      await exportNativeFile(new File([blob], `figure_${image.label}.png`, { type: 'image/png' }), action)
+    } catch (e) {
+      if (!isCancelled(e)) notify(COPY.noteFileDownloadFailed, 'error')
+    }
+  }
   const save = () => {
+    if (nativeBuild) return void exportFigure('save')
     const a = document.createElement('a')
     a.href = image.src
     a.download = `figure_${image.label}.png`
     a.click()
   }
   const open = () => {
+    if (nativeBuild) return void exportFigure('share')
     // A data: URL can't be navigated to directly; a blob: URL of the same bytes can.
     void fetch(image.src)
       .then((r) => r.blob())
@@ -703,7 +717,7 @@ function FigureRow({ image }: { image: ConsoleImage }) {
       />
       <figcaption className="pointer-events-none absolute end-1 top-1 flex gap-1 opacity-0 transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100">
         <button type="button" onClick={save} className="console-earlier">{COPY.consoleFigureSave}</button>
-        <button type="button" onClick={open} className="console-earlier">{COPY.consoleFigureOpen}</button>
+        <button type="button" onClick={open} className="console-earlier">{nativeBuild ? COPY.menuShare : COPY.consoleFigureOpen}</button>
       </figcaption>
     </figure>
   )

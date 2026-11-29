@@ -12,6 +12,10 @@
 # ~5 s republish when nothing under src/ or the C# project changed.
 set -euo pipefail
 
+# macOS ships shasum, Linux ships sha256sum.
+sha=(sha256sum)
+command -v sha256sum >/dev/null || sha=(shasum -a 256)
+
 here="$(cd "$(dirname "$0")" && pwd)"
 dest="${1:-$here/../../app/public/warsha-dotnet}"
 proj="$here/harness/Warsha.CSharp.csproj"
@@ -22,7 +26,7 @@ export PATH="$DOTNET_ROOT:$PATH"
 export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
 
 # Content stamp over the inputs that affect the bundle.
-stamp_now="$(cat "$worker" "$here"/harness/*.cs "$here/harness/Warsha.CSharp.csproj" 2>/dev/null | sha256sum | cut -d' ' -f1)"
+stamp_now="$(cat "$worker" "$here"/harness/*.cs "$here/harness/Warsha.CSharp.csproj" 2>/dev/null | "${sha[@]}" | cut -d' ' -f1)"
 stamp_file="$dest/.engine-stamp"
 
 if [ -f "$dest/_framework/dotnet.js" ] && [ -f "$stamp_file" ] && [ "$(cat "$stamp_file")" = "$stamp_now" ]; then

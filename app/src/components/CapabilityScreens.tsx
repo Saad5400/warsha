@@ -1,3 +1,4 @@
+import { nativeBuild } from '../mobile'
 import { useState } from 'react'
 import type { CapabilityReport } from '../capabilities'
 import { Button } from './ui/Button'
@@ -17,7 +18,7 @@ function capabilityMessage(id: string): string {
     case 'opfs':
       return COPY.capOpfs
     case 'isolation':
-      return COPY.capIsolation
+      return nativeBuild ? COPY.capIsolationMobile : COPY.capIsolation
     default:
       return ''
   }

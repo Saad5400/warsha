@@ -1,3 +1,4 @@
+import { nativeBuild, shareNative, shareOrigin } from './mobile'
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react'
 import { undo, redo, selectAll } from '@codemirror/commands'
 import { openSearchPanel } from '@codemirror/search'
@@ -26,7 +27,7 @@ import { useProject } from './hooks/useProject'
 import { useRunner } from './hooks/useRunner'
 import { useCollab, useCloudSync, materializeCloudDoc, CollabControl, peekRoomFromUrl, type Peer, type CollabBinding } from './collab'
 import { createApi, type DocListEntry, type DocRole } from './collab/api'
-import { currentToken, ensureDeviceToken, useAuth, clearSession, setUser, setUsage } from './collab/auth'
+import { authState, currentToken, ensureDeviceToken, useAuth, clearSession, setUser, setUsage } from './collab/auth'
 import { useKeyboardOpen, useMedia } from './hooks/useMedia'
 import { installViewport } from './ui/viewport'
 import { reloadIfStale, setStaleBuildSaver } from './ui/staleBuild'
@@ -170,7 +171,7 @@ const SHELL =
   // 100dvh fallback for the first paint, before ui/viewport.ts writes --app-h.
   // Both divide by --ui-scale: they're measured/resolved unzoomed but paint
   // inside the #root zoom, so undivided they'd render scaled.
-  'app-shell fixed inset-0 h-[calc(var(--app-h,100dvh)/var(--ui-scale,1))] pb-[env(safe-area-inset-bottom)] overflow-hidden grid ' +
+  'app-shell fixed inset-0 h-[calc(var(--app-h,100dvh)/var(--ui-scale,1))] pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] overflow-hidden grid ' +
   'grid-cols-[auto_minmax(0,1fr)] grid-rows-[var(--bar-title)_minmax(0,1fr)_auto] ' +
   // Keyboard-open compaction (spec §4.3 rule 3) is phone-only: a software
   // keyboard only eats the viewport below 900px.
@@ -205,6 +206,11 @@ function routesEqual(a: Route, b: Route): boolean {
 export function App() {
   const report = useMemo(() => checkCapabilities(), [])
   useEffect(() => installViewport(), [])
+  useEffect(() => {
+    if (nativeBuild && report.level !== 'fatal') {
+      void import('./mobileUpdates').then(({ startMobileUpdates }) => startMobileUpdates()).catch(() => {})
+    }
+  }, [report])
   // One event per missing capability. In an effect, not the render body: a render
   // can run many times per mount, an effect once. (StrictMode still double-fires
   // it in dev — which now never reaches Umami, because the tag is domain-gated.)
@@ -302,6 +308,16 @@ function Ide({ report }: { report: CapabilityReport }) {
   // The import dialog's target: 'replace' overwrites the open project (File ▸ Import),
   // 'new' starts a fresh one (New Project ▸ Import); null is closed.
   const [importMode, setImportMode] = useState<'replace' | 'new' | null>(null)
+  const [incomingZip, setIncomingZip] = useState<string | null>(null)
+  useEffect(() => {
+    if (!nativeBuild) return
+    let active = true
+    let stop: (() => void) | undefined
+    void import('./mobileImport').then(({ watchIncomingZip }) => {
+      if (active) stop = watchIncomingZip((url) => { setIncomingZip(url); setImportMode('new') })
+    })
+    return () => { active = false; stop?.() }
+  }, [])
   const [pickerOpen, setPickerOpen] = useState(false)
   // Phase-2 account + share dialogs (COLLAB-SYNC-CONTRACT §7.4).
   const [accountOpen, setAccountOpen] = useState(false)
@@ -405,7 +421,7 @@ function Ide({ report }: { report: CapabilityReport }) {
     // revoked/expired — drop it (back to the device principal); otherwise refresh
     // the cached user + usage. A network failure leaves the session intact (offline
     // is not signed-out).
-    if (prefs().sessionToken) {
+    if (authState().token) {
       void authApi.me().then((me) => {
         if (!live) return
         if ('error' in me) {
@@ -1507,8 +1523,8 @@ function Ide({ report }: { report: CapabilityReport }) {
       const result = await shareFileAsImage(path, source)
       if (result === 'copied') notify(COPY.noteImageCopied, 'success')
       else if (result === 'downloaded') notify(COPY.noteImageDownloaded)
-    } catch {
-      notify(COPY.noteImageFailed, 'error')
+    } catch (error) {
+      if (!isCancelled(error)) notify(COPY.noteImageFailed, 'error')
     }
   }, [activePath, project, notify])
 
@@ -1527,10 +1543,10 @@ function Ide({ report }: { report: CapabilityReport }) {
         ? new File([Uint8Array.from(atob(text.slice(img[0].length).replace(/\s+/g, '')), (c) => c.charCodeAt(0))], name, { type: img[1] })
         : new File([text], name, { type: isNotebookPath(path) ? 'application/x-ipynb+json' : 'text/plain' })
       try {
-        const result = await deliverFile(file)
+        const result = await deliverFile(file, 'save')
         if (result === 'downloaded') notify(COPY.noteFileDownloaded(name))
-      } catch {
-        notify(COPY.noteFileDownloadFailed, 'error')
+      } catch (error) {
+        if (!isCancelled(error)) notify(COPY.noteFileDownloadFailed, 'error')
       }
     },
     [project, notify],
@@ -1548,9 +1564,11 @@ function Ide({ report }: { report: CapabilityReport }) {
     // below: the question is how often a link gets made, and the URL — which is
     // the project — is never part of the event.
     track('project_shared', { via: 'link' })
-    if (prefersShareSheet() && navigator.canShare?.({ url })) {
+    if (nativeBuild || (prefersShareSheet() && navigator.canShare?.({ url }))) {
       try {
-        await navigator.share({ url, title: currentProject?.name })
+        const options = { url, title: currentProject?.name }
+        if (nativeBuild) await shareNative(options)
+        else await navigator.share(options)
         return
       } catch (e) {
         if (isCancelled(e)) return
@@ -1577,8 +1595,8 @@ function Ide({ report }: { report: CapabilityReport }) {
       const result = await shareProjectAsPdf(name, project.snapshot(), `${slug(name) || 'warsha-project'}.pdf`)
       track('project_shared', { via: 'pdf' })
       if (result === 'downloaded') notify(COPY.notePdfDownloaded)
-    } catch {
-      notify(COPY.notePdfFailed, 'error')
+    } catch (error) {
+      if (!isCancelled(error)) notify(COPY.notePdfFailed, 'error')
     }
   }, [project, currentProject, notify])
 
@@ -1668,6 +1686,7 @@ function Ide({ report }: { report: CapabilityReport }) {
   const onImported = async (snapshot: FsSnapshot, name: string) => {
     const mode = importMode
     setImportMode(null)
+    setIncomingZip(null)
     const entry = entryCandidates(snapshot.files)[0] ?? snapshot.files[0]?.path ?? null
     // The import's own name is the teacher's assignment title — not ours to count.
     // Only its entry file's language, and only as one of the fixed ids.
@@ -1702,10 +1721,15 @@ function Ide({ report }: { report: CapabilityReport }) {
     notify(done, 'success')
   }
 
-  const exportProject = () => {
+  const exportProject = async () => {
     flushNotebooks()
     const name = `${slug(currentProject?.name) || 'warsha-project'}.zip`
-    exportZip(project.snapshot(), name)
+    try {
+      await exportZip(project.snapshot(), name)
+    } catch (error) {
+      if (!isCancelled(error)) notify(COPY.noteFileDownloadFailed, 'error')
+      return
+    }
     track('project_shared', { via: 'zip' })
     notify(COPY.exported(name, project.paths().length), 'success')
   }
@@ -2203,10 +2227,12 @@ function Ide({ report }: { report: CapabilityReport }) {
       const snap = id === currentProject?.id ? project.snapshot() : await snapshotOf(id)
       if (!snap) return
       const name = `${slug(target.name) || 'warsha-project'}.zip`
-      exportZip(snap, name)
+      await exportZip(snap, name)
       track('project_shared', { via: 'zip' })
       notify(COPY.exported(name, snap.files.length), 'success')
-    })()
+    })().catch((error) => {
+      if (!isCancelled(error)) notify(COPY.noteFileDownloadFailed, 'error')
+    })
   }
 
   // ---- keyboard shortcuts ----
@@ -2328,10 +2354,12 @@ function Ide({ report }: { report: CapabilityReport }) {
     document.addEventListener('visibilitychange', onVisibility)
     window.addEventListener('pagehide', onPageHide)
     document.addEventListener('freeze', flush)
+    if (nativeBuild) window.addEventListener('warsha-background', flush)
     return () => {
       document.removeEventListener('visibilitychange', onVisibility)
       window.removeEventListener('pagehide', onPageHide)
       document.removeEventListener('freeze', flush)
+      if (nativeBuild) window.removeEventListener('warsha-background', flush)
       setStaleBuildSaver(null)
     }
   }, [project])
@@ -2766,6 +2794,7 @@ function Ide({ report }: { report: CapabilityReport }) {
       message: (
         <>
           <p>{COPY.aboutBody}</p>
+          <a href={shareOrigin() + '/privacy.html'} className="text-accent underline" target="_blank" rel="noreferrer">{COPY.privacyPolicy}</a>
           <p className="mt-2 text-text-3">{COPY.aboutVersion(pkg.version)}</p>
         </>
       ),
@@ -3907,9 +3936,11 @@ function Ide({ report }: { report: CapabilityReport }) {
 
       {importMode ? (
         <ImportDialog
+          key={incomingZip ?? 'picker'}
+          incomingZip={incomingZip}
           mode={importMode}
           currentFileCount={project.paths().length}
-          onCancel={() => setImportMode(null)}
+          onCancel={() => { setImportMode(null); setIncomingZip(null) }}
           onImport={(snapshot, name) => void onImported(snapshot, name)}
         />
       ) : null}

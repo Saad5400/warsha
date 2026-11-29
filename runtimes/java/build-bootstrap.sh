@@ -69,7 +69,7 @@ echo "==> javac --release 17 -Werror  (src/bootstrap, -cp $ECJ)"
 echo "==> jar"
 "$JAR" --create --file "$DEST" -C "$OUT" .
 
-echo "wrote : $DEST ($(stat -c%s "$DEST") bytes)"
+echo "wrote : $DEST ($(wc -c < "$DEST") bytes)"
 echo
 echo "Deployment: static asset at the SITE ROOT, so CheerpJ reads it as"
 echo "/app/warsha-boot.jar. Apache-2.0, same as the rest of Warsha -- unlike"

@@ -52,11 +52,10 @@ function hasWorkers(): boolean {
 }
 
 function hasIsolation(): boolean {
-  // Either signal is enough: SAB may exist without crossOriginIsolated on some
-  // configurations, and vice versa after a coi-serviceworker reload.
+  // The runtime workers require both before sharing stdin and debugger buffers.
   const sab = typeof SharedArrayBuffer === 'function'
   const isolated = typeof crossOriginIsolated === 'boolean' ? crossOriginIsolated : false
-  return sab || isolated
+  return sab && isolated
 }
 
 export function checkCapabilities(): CapabilityReport {

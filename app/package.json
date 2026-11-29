@@ -16,9 +16,23 @@
     "tutorials:shots": "node tools/tutorials-shots.mjs",
     "prebuild": "npm run assets",
     "predev": "npm run assets",
-    "assets": "mkdir -p public/fonts && cp node_modules/@fontsource-variable/readex-pro/files/readex-pro-latin-wght-normal.woff2 node_modules/@fontsource-variable/readex-pro/files/readex-pro-arabic-wght-normal.woff2 public/fonts/ && cp ../runtimes/java/src/jvm.worker.js public/warsha-jvm.worker.js && cp ../runtimes/clang/src/clang.worker.js public/warsha-clang.worker.js && cp node_modules/esbuild-wasm/esbuild.wasm public/warsha-esbuild.wasm && cp node_modules/prettier-plugin-java/dist/tree-sitter-java_orchard.wasm public/warsha-tree-sitter-java.wasm && cp node_modules/@tailwindcss/browser/dist/index.global.js public/warsha-tailwind.js && node tools/prebuild-react.mjs && node tools/prebuild-svelte.mjs && node tools/prebuild-vue.mjs && ../runtimes/java/fetch-compiler.sh public && ../runtimes/java/build-bootstrap.sh public && ../runtimes/csharp/build.sh public/warsha-dotnet && cp ../runtimes/clang/src/instrument.js public/warsha-clang-instrument.js && cp node_modules/web-tree-sitter/web-tree-sitter.js public/warsha-web-tree-sitter.js && cp node_modules/web-tree-sitter/web-tree-sitter.wasm public/warsha-web-tree-sitter.wasm && cp node_modules/tree-sitter-c/tree-sitter-c.wasm public/warsha-tree-sitter-c.wasm"
+    "assets": "mkdir -p public/fonts && cp node_modules/@fontsource-variable/readex-pro/files/readex-pro-latin-wght-normal.woff2 node_modules/@fontsource-variable/readex-pro/files/readex-pro-arabic-wght-normal.woff2 public/fonts/ && cp ../runtimes/java/src/jvm.worker.js public/warsha-jvm.worker.js && cp ../runtimes/clang/src/clang.worker.js public/warsha-clang.worker.js && cp node_modules/esbuild-wasm/esbuild.wasm public/warsha-esbuild.wasm && cp node_modules/prettier-plugin-java/dist/tree-sitter-java_orchard.wasm public/warsha-tree-sitter-java.wasm && cp node_modules/@tailwindcss/browser/dist/index.global.js public/warsha-tailwind.js && node tools/prebuild-react.mjs && node tools/prebuild-svelte.mjs && node tools/prebuild-vue.mjs && ../runtimes/java/fetch-compiler.sh public && ../runtimes/java/build-bootstrap.sh public && ../runtimes/csharp/build.sh public/warsha-dotnet && cp ../runtimes/clang/src/instrument.js public/warsha-clang-instrument.js && cp node_modules/web-tree-sitter/web-tree-sitter.js public/warsha-web-tree-sitter.js && cp node_modules/web-tree-sitter/web-tree-sitter.wasm public/warsha-web-tree-sitter.wasm && cp node_modules/tree-sitter-c/tree-sitter-c.wasm public/warsha-tree-sitter-c.wasm",
+    "prebuild:native": "npm run assets",
+    "build:native": "tsc --noEmit && vite build --mode native",
+    "mobile:sync": "npm run build:native && cap sync",
+    "mobile:android": "npm run build:native && cap run android",
+    "mobile:ios": "npm run build:native && cap run ios",
+    "mobile:update": "node tools/mobile-update.mjs"
   },
   "dependencies": {
+    "@aparajita/capacitor-secure-storage": "8.0.1",
+    "@capacitor/android": "8.5.3",
+    "@capacitor/app": "8.1.2",
+    "@capacitor/core": "8.5.3",
+    "@capacitor/filesystem": "8.1.3",
+    "@capacitor/ios": "8.5.3",
+    "@capacitor/share": "8.0.2",
+    "@capgo/capacitor-updater": "8.51.25",
     "@codemirror/autocomplete": "^6.18.6",
     "@codemirror/commands": "^6.8.1",
     "@codemirror/lang-css": "^6.3.1",
@@ -63,11 +77,13 @@
     "yjs": "^13.6.32"
   },
   "devDependencies": {
+    "@capacitor/cli": "8.5.3",
     "@tailwindcss/vite": "^4.3.3",
     "@types/node": "^22.20.1",
     "@types/react": "^19.2.17",
     "@types/react-dom": "^19.2.3",
     "@vitejs/plugin-react": "^6.0.5",
+    "pyodide": "314.0.3",
     "tailwindcss": "^4.3.3",
     "tree-sitter-c": "^0.24.1",
     "typescript": "^5.7.3",

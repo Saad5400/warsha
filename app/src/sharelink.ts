@@ -1,3 +1,4 @@
+import { shareOrigin } from './mobile'
 import { deflateSync, inflateSync, strToU8, strFromU8 } from 'fflate'
 import type { FsSnapshot } from './fs/types'
 import { ZIP_LIMITS, safePath } from './zip'
@@ -97,7 +98,7 @@ export function buildShareUrl(name: string, entry: string | null, snapshot: FsSn
   // device-local project id, `/en/` is the sharer's language) — the recipient
   // opens in their own language and gets their own copy. The payload rides the
   // fragment, so the path only decides the shell that boots, not the import.
-  return `${location.origin}/${PARAM}${data}`
+  return `${shareOrigin()}/${PARAM}${data}`
 }
 
 /** Strict or nothing — see the module comment for why there is no skip-some. */

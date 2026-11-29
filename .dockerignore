@@ -16,3 +16,8 @@ app/public/warsha-dotnet/
 # Not needed to build or serve the app.
 tools/
 .github/
+
+# Native IDE projects and generated app bundles.
+app/android/
+app/ios/
+app/dist-native/

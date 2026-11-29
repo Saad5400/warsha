@@ -332,7 +332,11 @@ async function boot() {
   const restoreFetch = installFetchProgress()
   try {
     const { loadPyodide } = await import(indexURL + 'pyodide.mjs')
-    pyodide = await loadPyodide({ indexURL })
+    pyodide = await loadPyodide({
+      indexURL,
+      // Optional wheels are online even when the native app bundles CPython.
+      ...(indexURL === new URL('/pyodide/', self.location.href).href && { packageBaseUrl: DEFAULT_INDEX_URL }),
+    })
   } finally {
     // Student code should see a plain fetch.
     restoreFetch()

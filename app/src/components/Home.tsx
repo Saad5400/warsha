@@ -100,7 +100,7 @@ export interface HomeProps {
 // (SHELL in App), so whole-UI zoom still works when Home replaces it.
 const PAGE =
   'home-view fixed inset-0 h-[calc(var(--app-h,100dvh)/var(--ui-scale,1))] overflow-y-auto scroller bg-surface-1 ' +
-  'pb-[env(safe-area-inset-bottom)] ps-[max(0px,env(safe-area-inset-left))] pe-[max(0px,env(safe-area-inset-right))]'
+  'pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] ps-[max(0px,env(safe-area-inset-left))] pe-[max(0px,env(safe-area-inset-right))]'
 
 // surface-3 on surface-1 is ~1.1:1 — the border does the separating (same reasoning as WelcomePanel).
 const CARD =

@@ -1,3 +1,6 @@
+import { DeleteAccount } from './DeleteAccount'
+import { prefs, forgetRoomsForProject, forgetProjectOwner } from '../fs/prefs'
+import { shareOrigin } from '../mobile'
 import { useEffect, useId, useRef, useState } from 'react'
 import { COPY } from '../copy'
 import { track } from '../analytics'
@@ -123,7 +126,13 @@ function AuthForm({
     }
     track('account_auth', { mode, result: 'ok' })
     // Land the session so every sync/sharing call now bears the account token.
-    setSession(result.token, result.user)
+    try {
+      await setSession(result.token, result.user)
+    } catch {
+      setBusy(false)
+      setError(COPY.authStorageError)
+      return
+    }
     // Carrying anonymous work into the account (claim-device + tagging local projects
     // account-owned) is NOT done silently here — a shared/lab device would then absorb
     // the previous student's work. The App shows an explicit "Add your projects?" prompt
@@ -147,7 +156,9 @@ function AuthForm({
         <h2 id={titleId} className={TITLE}>
           {mode === 'signup' ? COPY.authSignUpTitle : COPY.authSignInTitle}
         </h2>
-        <p className="mb-3 text-meta leading-normal text-text-3">{COPY.authIntro}</p>
+        <p className="mb-3 text-meta leading-normal text-text-3">{COPY.authIntro}{' '}
+          <a className="text-accent underline" href={shareOrigin() + '/privacy.html'} target="_blank" rel="noreferrer">{COPY.privacyPolicy}</a>
+        </p>
 
         <label className="mb-1 block text-meta text-text-2" htmlFor={`${titleId}-email`}>
           {COPY.authEmailLabel}
@@ -235,6 +246,8 @@ function AccountPanel({
 }) {
   const [busy, setBusy] = useState(false)
 
+  const [deleting, setDeleting] = useState(false)
+
   // Freshen usage each time the panel opens — the cached copy may be stale after
   // hosting/saving since it was last read.
   useEffect(() => {
@@ -248,10 +261,30 @@ function AccountPanel({
     }
   }, [api])
 
+  if (deleting && api) {
+    const userId = prefs().sessionUser?.id
+    return (
+      <Modal labelledBy={titleId} onCancel={onClose}>
+        <h2 id={titleId} className={TITLE}>{COPY.deleteAccount}</h2>
+        <DeleteAccount session={api} email={email} onDeleted={async () => {
+          await clearSession()
+          for (const [project, owner] of Object.entries(prefs().projectOwners)) {
+            if (owner !== 'account:' + userId) continue
+            for (const room of forgetRoomsForProject(project)) indexedDB.deleteDatabase(room)
+            forgetProjectOwner(project)
+          }
+          notify(COPY.accountDeleted, 'success')
+          onClose()
+        }} />
+        <Button className="mt-3" onClick={onClose}>{COPY.dlgCancel}</Button>
+      </Modal>
+    )
+  }
+
   const signOut = async () => {
     setBusy(true)
     await api?.logout()
-    clearSession()
+    await clearSession()
     setBusy(false)
     notify(COPY.authSignedOut)
     onClose()
@@ -280,6 +313,7 @@ function AccountPanel({
         </div>
       ) : null}
 
+      <Button variant="quiet" className="mt-3" disabled={!api || busy} onClick={() => setDeleting(true)}>{COPY.deleteAccount}</Button>
       <div className="mt-4 flex justify-end gap-2">
         <Button variant="ghost" large onClick={onClose}>
           {COPY.dlgClose}

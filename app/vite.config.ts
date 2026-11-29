@@ -1,8 +1,8 @@
 import { defineConfig, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwind from '@tailwindcss/vite'
-import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
-import { createHash } from 'node:crypto'
+import { copyFileSync, cpSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { createHash, createPublicKey } from 'node:crypto'
 import { resolve } from 'node:path'
 
 /**
@@ -74,6 +74,20 @@ function warshaSiteOrigin(): Plugin {
     // future build that stops emitting them fails loudly instead of silently
     // serving HTML again.
     async generateBundle() {
+      const fingerprints = (process.env.WARSHA_ANDROID_CERT_SHA256 || '').split(',').map((v) => v.trim()).filter(Boolean)
+      if (fingerprints.length) {
+        if (!fingerprints.every((v) => /^(?:[\da-f]{2}:){31}[\da-f]{2}$/i.test(v))) throw new Error('Invalid Android signing fingerprint')
+        const target = { namespace: 'android_app', package_name: 'sa.sb.warsha', sha256_cert_fingerprints: fingerprints }
+        this.emitFile({ type: 'asset', fileName: '.well-known/assetlinks.json',
+          source: JSON.stringify([{ relation: ['delegate_permission/common.handle_all_urls'], target }]) })
+      }
+      const team = process.env.WARSHA_APPLE_TEAM_ID || (origin === DEFAULT_ORIGIN ? '629434R6B3' : undefined)
+      if (team) {
+        if (!/^[A-Z0-9]{10}$/.test(team)) throw new Error('Invalid Apple Team ID')
+        this.emitFile({ type: 'asset', fileName: '.well-known/apple-app-site-association',
+          source: JSON.stringify({ applinks: { details: [{ appIDs: [team + '.sa.sb.warsha'],
+            components: [{ '/': '/', '#': 'share=*' }, { '/': '/', '#': 'room=*' }] }] } }) })
+      }
       this.emitFile({ type: 'asset', fileName: 'robots.txt', source: robotsTxt(origin) })
       const tutorials = await loadTutorials()
       this.emitFile({
@@ -756,7 +770,79 @@ function warshaCspHashes(): Plugin {
 /** Every .html file under a folder. */
 const htmlFiles = (dir: string): string[] => walkFiles(dir).filter((f) => f.endsWith('.html'))
 
-export default defineConfig({
+// The installed IDE boots from signed application assets. Its local server sets
+// isolation headers directly, and a cached web shell would outlive an app update.
+function nativeEntry(): Plugin {
+  return {
+    name: 'warsha:native-entry',
+    closeBundle() {
+      const dir = resolve(__dirname, 'dist-native')
+      // Include the existing redistribution notices in both binaries.
+      copyFileSync(resolve(__dirname, '../NOTICE'), resolve(dir, 'NOTICE.txt'))
+      copyFileSync(resolve(__dirname, '../LICENSE'), resolve(dir, 'LICENSE.txt'))
+      copyFileSync(resolve(__dirname, '../docs/legal/THIRD-PARTY.md'), resolve(dir, 'third-party.txt'))
+      const licenses = resolve(dir, 'licenses')
+      cpSync(resolve(__dirname, '../docs/legal/mobile'), licenses, { recursive: true })
+      copyFileSync(resolve(__dirname, 'node_modules/@capacitor/core/LICENSE'), resolve(licenses, 'Capacitor.txt'))
+      copyFileSync(resolve(__dirname, 'node_modules/@capgo/capacitor-updater/LICENSE'), resolve(licenses, 'CapacitorUpdater.txt'))
+      copyFileSync(resolve(__dirname, 'node_modules/@aparajita/capacitor-secure-storage/LICENSE'), resolve(licenses, 'SecureStorage.txt'))
+      const python = resolve(dir, 'pyodide')
+      mkdirSync(python, { recursive: true })
+      for (const asset of ['pyodide.mjs', 'pyodide.asm.mjs', 'pyodide.asm.wasm', 'python_stdlib.zip', 'pyodide-lock.json']) {
+        copyFileSync(resolve(__dirname, 'node_modules/pyodide', asset), resolve(python, asset))
+      }
+      // AAPT treats file.dll.gz as file.dll. The device serves the raw assemblies.
+      for (const file of walkFiles(resolve(dir, 'warsha-dotnet'))) {
+        if (/\.(gz|br)$/.test(file)) rmSync(file)
+      }
+      rmSync(resolve(dir, 'coi-serviceworker.js'), { force: true })
+      rmSync(resolve(dir, 'mobile-updates'), { recursive: true, force: true })
+      const hash = createHash('sha256')
+      for (const file of walkFiles(dir).sort()) {
+        if (file.endsWith('/mobile-build.json')) continue
+        hash.update(file.slice(dir.length)).update('\0').update(createHash('sha256').update(readFileSync(file)).digest())
+      }
+      // A patch must match the native capabilities, bridge implementation and pinned plugins
+      // of the particular binary that received store review.
+      const contract = createHash('sha256')
+      const pkg = JSON.parse(readFileSync(resolve(__dirname, 'package.json'), 'utf8'))
+      const plugins = Object.entries(pkg.dependencies).filter(([name]) => name.includes('capacitor')).sort()
+      contract.update(JSON.stringify(plugins))
+      const inputs = [
+        'capacitor.config.ts', 'mobile/update-public.pem', 'android/app/build.gradle',
+        'android/app/src/main/AndroidManifest.xml', 'ios/App/Podfile',
+        'ios/App/App/Info.plist', 'ios/App/App/App.entitlements',
+      ].map((name) => resolve(__dirname, name))
+      inputs.push(...walkFiles(resolve(__dirname, 'android/app/src/main/java')),
+        ...walkFiles(resolve(__dirname, 'ios/App/App')).filter((name) => name.endsWith('.swift')))
+      for (const file of inputs.sort()) contract.update(file.slice(__dirname.length)).update(readFileSync(file))
+      writeFileSync(resolve(dir, 'mobile-build.json'), JSON.stringify({
+        revision: hash.digest('hex'), contract: contract.digest('hex'),
+      }))
+    },
+    transformIndexHtml: {
+      order: 'pre',
+      handler: (html) => html
+        .replaceAll('__WARSHA_ORIGIN__', resolveOrigin())
+        .replace(/<!-- web-only:start -->[\s\S]*?<!-- web-only:end -->/g, ''),
+    },
+  }
+}
+
+export default defineConfig(({ mode }) => ({
+  // A developer's web .env.local can contain a loopback API and static token.
+  // Only the public API endpoint belongs in the installable app.
+  ...(mode === 'native' && {
+    envDir: false as const,
+    define: {
+      'import.meta.env.VITE_WARSHA_API': JSON.stringify(process.env.WARSHA_MOBILE_API ?? 'https://warsha-api.sb.sa'),
+      'import.meta.env.VITE_WARSHA_TOKEN': 'undefined',
+      'import.meta.env.VITE_WARSHA_PUBLIC_ORIGIN': JSON.stringify(resolveOrigin()),
+      'import.meta.env.WARSHA_UPDATE_KEY': JSON.stringify(createPublicKey(
+        readFileSync(resolve(__dirname, 'mobile/update-public.pem')),
+      ).export({ format: 'jwk' })),
+    },
+  }),
   // Root-absolute asset paths (`/assets/…`, `/warsha-*`), so the app boots
   // correctly at any URL depth — `/`, `/en/`, `/tutorials/<slug>`. The former
   // `base: './'` made every reference relative to the current path, which 404s
@@ -767,13 +853,16 @@ export default defineConfig({
   plugins: [
     react(),
     tailwind(),
-    warshaSiteOrigin(),
-    warshaLocaleEntries(),
-    warshaTutorialPages(),
-    warshaServiceWorkerPrecache(),
-    warshaCspHashes(),
+    ...(mode === 'native' ? [nativeEntry()] : [
+      warshaSiteOrigin(),
+      warshaLocaleEntries(),
+      warshaTutorialPages(),
+      warshaServiceWorkerPrecache(),
+      warshaCspHashes(),
+    ]),
   ],
   build: {
+    outDir: mode === 'native' ? 'dist-native' : 'dist',
     target: 'es2022',
     sourcemap: false,
   },
@@ -797,4 +886,4 @@ export default defineConfig({
     fs: { allow: ['..'] },
   },
   preview: { port: 8083 },
-})
+}))

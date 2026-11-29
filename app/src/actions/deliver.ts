@@ -1,3 +1,5 @@
+import { nativeBuild, exportNativeFile } from '../mobile'
+
 /**
  * The last step of every "Share as …" action.
  *
@@ -32,7 +34,11 @@ export function prefersShareSheet(): boolean {
   return matchMedia('(hover: none), (pointer: coarse)').matches
 }
 
-export async function deliverFile(file: File): Promise<Delivered> {
+export async function deliverFile(file: File, action: 'share' | 'save' = 'share'): Promise<Delivered> {
+  if (nativeBuild) {
+    await exportNativeFile(file, action)
+    return action === 'save' ? 'downloaded' : 'shared'
+  }
   if (prefersShareSheet() && navigator.canShare?.({ files: [file] })) {
     try {
       await navigator.share({ files: [file], title: file.name })

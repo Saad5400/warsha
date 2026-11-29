@@ -1,3 +1,6 @@
+import { DeleteAccountPage } from './components/DeleteAccount'
+import { nativeBuild, installNativeNavigation } from './mobile'
+import { restoreNativeCredentials } from './collab/auth'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
@@ -46,12 +49,17 @@ watchForStaleBuild()
 // failure on a student's device is something we can read, not just count.
 installGlobalErrorReporting()
 
+if (nativeBuild) {
+  // Local editing also starts when secure storage is temporarily unavailable.
+  await Promise.allSettled([restoreNativeCredentials(), installNativeNavigation()])
+}
+
 createRoot(host).render(
   <StrictMode>
     <CrashScreen>
       <ToastProvider>
         <DialogProvider>
-          <App />
+          {/^\/(?:ar\/|en\/)?delete-account\/?$/.test(location.pathname) ? <DeleteAccountPage /> : <App />}
         </DialogProvider>
       </ToastProvider>
     </CrashScreen>

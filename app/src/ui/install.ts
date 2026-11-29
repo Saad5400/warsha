@@ -1,3 +1,4 @@
+import { nativeBuild } from '../mobile'
 /**
  * "Install Warsha" — the home-screen install affordance, and its one source of
  * truth.
@@ -87,7 +88,7 @@ export function subscribeInstall(onChange: () => void): () => void {
 }
 
 export function installState(): InstallState {
-  if (installed || runningInstalled()) return 'none'
+  if (nativeBuild || installed || runningInstalled()) return 'none'
   if (deferred) return 'prompt'
   return isIos() ? 'manual' : 'none'
 }

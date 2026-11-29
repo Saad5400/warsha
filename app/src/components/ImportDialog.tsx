@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { COPY } from '../copy'
 import type { FsSnapshot } from '../fs/types'
 import {
@@ -15,6 +15,7 @@ import { IconImport } from './ui/Icons'
 
 export interface ImportDialogProps {
   /** How many files the import would replace (only meaningful when `mode` is 'replace'). */
+  incomingZip?: string | null
   currentFileCount: number
   /** 'replace' overwrites the open project (File ▸ Import); 'new' starts a fresh one
    *  (New Project ▸ Import). Only the copy and the replace warning differ; App owns the outcome. */
@@ -53,7 +54,7 @@ function nameFor(picked: PickedFile[]): string {
  * replace warning shows before picking rather than as a second modal after — stacked modals get
  * clicked through unread.
  */
-export function ImportDialog({ currentFileCount, mode, onCancel, onImport }: ImportDialogProps) {
+export function ImportDialog({ incomingZip, currentFileCount, mode, onCancel, onImport }: ImportDialogProps) {
   const filesRef = useRef<HTMLInputElement>(null)
   const folderRef = useRef<HTMLInputElement>(null)
   const [picked, setPicked] = useState<{ name: string; result: ZipImportResult } | null>(null)
@@ -62,6 +63,27 @@ export function ImportDialog({ currentFileCount, mode, onCancel, onImport }: Imp
   const [over, setOver] = useState(false)
   const titleId = useId()
   const replaces = mode === 'replace' && currentFileCount > 0
+
+  useEffect(() => {
+    if (!incomingZip) return
+    let active = true
+    setReading(true)
+    // Queue one microtask so StrictMode's discarded mount never consumes an iOS Inbox file.
+    void Promise.resolve().then(async () => {
+      if (!active) return
+      try {
+        const { readIncomingZip } = await import('../mobileImport')
+        const file = await readIncomingZip(incomingZip)
+        const result = await readImport([{ path: file.name, file }])
+        if (active) setPicked({ name: file.name, result })
+      } catch (e) {
+        if (active) setProblem(COPY.importUnreadable((e as Error).message))
+      } finally {
+        if (active) setReading(false)
+      }
+    })
+    return () => { active = false }
+  }, [incomingZip])
 
   const take = async (incoming: PickedFile[]) => {
     setPicked(null)

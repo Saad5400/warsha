@@ -52,3 +52,6 @@ public/warsha-vue.json
 # @fontsource-variable/readex-pro by `npm run assets`. Verbatim copies of the
 # installed package's files — build products, never a source of truth.
 public/fonts/
+
+dist-native/
+!android/gradle/wrapper/gradle-wrapper.jar

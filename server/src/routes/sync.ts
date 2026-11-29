@@ -129,7 +129,7 @@ function toUint8Array(raw: Buffer | ArrayBuffer | Buffer[]): Uint8Array {
   return new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength)
 }
 
-export function registerSync(app: FastifyInstance, deps: SyncDeps): void {
+export function registerSync(app: FastifyInstance, deps: SyncDeps) {
   const { repo, resolveBearer, tickets, emailSharingEnabled, maxSnapshotBytes } = deps
 
   // FIX3 — bound the ephemeral room doc's memory. `gc:true` only compacts deletes;
@@ -149,6 +149,7 @@ export function registerSync(app: FastifyInstance, deps: SyncDeps): void {
 
   // room name (ULID) -> Room. Per app instance (closure), so tests never share state.
   const rooms = new Map<string, Room>()
+  const principals = new Map<WebSocket, string>()
   // Live socket count per client IP (finding H4: bound total sockets per IP).
   const socketsPerIp = new Map<string, number>()
 
@@ -329,6 +330,7 @@ export function registerSync(app: FastifyInstance, deps: SyncDeps): void {
 
     socket.on('close', () => {
       closed = true
+      principals.delete(socket)
       clearInterval(pingInterval)
       clearInterval(rateInterval)
       releaseIp()
@@ -352,6 +354,8 @@ export function registerSync(app: FastifyInstance, deps: SyncDeps): void {
       const token = extractSocketToken(req)
       principalPromise = token ? resolveBearer(token).catch(() => null) : Promise.resolve(null)
     }
+
+    void principalPromise.then((p) => { if (p && !closed) principals.set(socket, p.key) })
 
     // Access decision (once, up front): viewer+ to connect to a persisted doc; an
     // unpersisted room is open to anyone. canWrite gates the ★ write-block below.
@@ -530,4 +534,15 @@ export function registerSync(app: FastifyInstance, deps: SyncDeps): void {
       )
     })
   })
+
+  return (principalKey: string, deletedRooms: string[]): void => {
+    for (const [socket, key] of principals) if (key === principalKey) socket.terminate()
+    for (const id of deletedRooms) {
+      const room = rooms.get(id)
+      if (!room) continue
+      for (const socket of room.conns.keys()) socket.terminate()
+      room.conns.clear()
+      evict(id)
+    }
+  }
 }

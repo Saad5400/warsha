@@ -1,3 +1,4 @@
+import { nativeBuild } from './mobile'
 import { langForPath, TYPESCRIPT_RE } from './runtime/langForPath'
 
 /**
@@ -200,7 +201,7 @@ function drainWhenReady(): void {
  * failure to measure is not a failure the student should ever notice.
  */
 export function track<K extends EventName>(name: K, data: Events[K]): void {
-  if (gaveUp || typeof window === 'undefined') return
+  if (nativeBuild || gaveUp || typeof window === 'undefined') return
   if (queue.length >= MAX_QUEUED) return
   queue.push({ name, data: { ...data } })
   drainWhenReady()

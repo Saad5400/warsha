@@ -9,6 +9,7 @@
  * app falls back to the device / dev token exactly as Phase 1 did. Anonymous work
  * therefore keeps flowing, and after login `claimDevice` re-owns it to the account.
  */
+import { nativeBuild } from '../mobile'
 import { useSyncExternalStore } from 'react'
 import { prefs, setPrefsFresh } from '../fs/prefs'
 import type { WarshaApi } from './api'
@@ -58,6 +59,28 @@ let state: AuthState = {
   usage: null,
 }
 
+// Native bearer tokens belong to Keychain / Android Keystore. Load before the
+// first render so the sync engine starts with the right account, also offline.
+export async function restoreNativeCredentials(): Promise<void> {
+  const { SecureStorage } = await import('@aparajita/capacitor-secure-storage')
+  // iOS can retain Keychain items after uninstall. An empty app sandbox starts
+  // a fresh installation, including on a shared classroom device.
+  const marker = 'warsha.native-install'
+  if (!localStorage.getItem(marker)) {
+    await Promise.all([SecureStorage.remove('session'), SecureStorage.remove('device')])
+    localStorage.setItem(marker, '1')
+  }
+  const [session, savedDevice] = await Promise.all([SecureStorage.get('session'), SecureStorage.get('device')])
+  state = { ...state, token: typeof session === 'string' && state.user ? session : null, user: session ? state.user : null }
+  device = typeof savedDevice === 'string' ? savedDevice : null
+}
+
+async function storeNativeToken(key: string, value: string | null): Promise<void> {
+  const { SecureStorage, KeychainAccess } = await import('@aparajita/capacitor-secure-storage')
+  if (value === null) await SecureStorage.remove(key)
+  else await SecureStorage.set(key, value, false, false, KeychainAccess.whenUnlockedThisDeviceOnly)
+}
+
 /** Dedupe concurrent mints — the boot effect and a first room start may race. */
 let minting: Promise<string | null> | null = null
 
@@ -72,16 +95,16 @@ export async function ensureDeviceToken(api: WarshaApi | null): Promise<string |
   if (device) return device
   if (!api) return null
   if (!minting) {
-    minting = api.createDevice().then((tok) => {
-      minting = null
+    minting = api.createDevice().then(async (tok) => {
       if (tok) {
-        device = tok
         // Fresh-merge: another tab may hold a session token we must not stomp (M3).
-        setPrefsFresh({ deviceToken: tok })
+        if (nativeBuild) await storeNativeToken('device', tok)
+        else setPrefsFresh({ deviceToken: tok })
+        device = tok
         emit()
       }
       return tok
-    })
+    }).catch(() => null).finally(() => { minting = null })
   }
   return minting
 }
@@ -105,15 +128,19 @@ export function isSignedIn(): boolean {
 }
 
 /** Record a fresh session (login / signup) and persist it across reloads. */
-export function setSession(token: string, user: AuthUser): void {
+export async function setSession(token: string, user: AuthUser): Promise<void> {
+  if (nativeBuild) await storeNativeToken('session', token)
   state = { token, user, usage: null }
   // Fresh-merge so a sibling tab's deviceToken/room maps survive this write (M3).
-  setPrefsFresh({ sessionToken: token, sessionUser: user })
+  setPrefsFresh({ sessionToken: nativeBuild ? null : token, sessionUser: user })
   emit()
 }
 
 /** Drop the session (sign-out, or a 401 on boot validation). */
-export function clearSession(): void {
+export async function clearSession(): Promise<void> {
+  // The server revokes the bearer before user-initiated logout/deletion.
+  // A local keystore error must still release the in-memory session.
+  if (nativeBuild) await storeNativeToken('session', null).catch(() => {})
   state = { token: null, user: null, usage: null }
   setPrefsFresh({ sessionToken: null, sessionUser: null })
   emit()

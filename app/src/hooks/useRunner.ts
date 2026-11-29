@@ -1,3 +1,4 @@
+import { nativeBuild } from '../mobile'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Project } from '../fs/project'
 import { entryCandidates, langForPath, languageName, runtimeFor } from '../runtime'
@@ -55,7 +56,7 @@ export function classifyRunFailure(error: unknown, lang: string): RunFailure {
   const detail = String((error as { message?: string } | null)?.message ?? error ?? '')
 
   if (/cross-origin isolation|SharedArrayBuffer/i.test(detail)) {
-    return { kind: 'isolation', message: COPY.engineIsolation, hint: COPY.engineIsolationHint, detail }
+    return { kind: 'isolation', message: COPY.engineIsolation, hint: nativeBuild ? COPY.capIsolationMobile : COPY.engineIsolationHint, detail }
   }
   // The browser knowing it is offline outranks any error text: an offline first run
   // can fail before a single fetch, e.g. the engine's worker script not loading,

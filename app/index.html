@@ -51,7 +51,7 @@
          offline caching layer (it also precaches the app shell and caches the
          downloaded runtimes so the installed PWA works offline; see
          app/ARCHITECTURE.md §2.5). See runtimes/python/INTEGRATION.md §3. -->
-    <script src="/coi-serviceworker.js"></script>
+    <!-- web-only:start --><script src="/coi-serviceworker.js"></script><!-- web-only:end -->
     <!-- /ar/ and /en/ (and /tutorials/<slug>) are real, addressable URLs, not
          prefixes to strip: the locale stays in the path and locale.ts reads it
          there, while runtime assets are root-absolute (`new URL('/'+name, …)`,
@@ -245,6 +245,7 @@
        app whose whole first-visit story is cold-load cost on a cheap phone, so
        this is the one page-level number worth having. It reads the standard
        PerformanceObserver entries and flushes on hide; no student data. -->
+  <!-- web-only:start -->
   <script defer crossorigin="anonymous" src="https://analytics.sb.sa/script.js" data-website-id="e59f0211-4dc2-41a5-8448-e907af1b000a" data-domains="warsha.sb.sa" data-exclude-hash="true" data-performance="true"></script>
   <!-- Session replay + heatmaps. A SEPARATE script, never a replacement for the
        one above: recorder.js does not define `window.umami` and posts only to
@@ -286,6 +287,7 @@
       document.head.appendChild(warshaRecorder)
     }
   </script>
+  <!-- web-only:end -->
   </head>
   <body>
     <!-- COLD-LOAD SPLASH. Self-contained, dependency-free, and first in <body> so

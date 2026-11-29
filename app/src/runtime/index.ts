@@ -1,3 +1,4 @@
+import { nativeBuild } from '../mobile'
 import type { NotebookKernel, Runtime, SourceFile } from './types'
 import { PythonRuntime } from '../../../runtimes/python/src'
 import { JavaRuntime } from '../../../runtimes/java/src'
@@ -13,6 +14,8 @@ import { langForPath, SCRIPT_RE, type LangId } from './langForPath'
 
 export { langForPath, type LangId }
 
+const pythonOptions = nativeBuild ? { indexURL: assetUrl('pyodide/') } : {}
+
 /**
  * Maps a language to its engine (one instance each, reused across runs). Java
  * needs a classic worker for CheerpJ but Vite's `worker.format` is global, so
@@ -27,7 +30,7 @@ const registry: Record<LangId, Runtime> = {
     onIncident: ({ kind, message, source, phase, recovered }) =>
       reportError('runtime-crash', { lang: 'java', message, source, phase: `${kind}-${phase}${recovered ? '-recovered' : ''}` }),
   }),
-  python: new PythonRuntime(),
+  python: new PythonRuntime(pythonOptions),
   // .NET-wasm + Roslyn; module worker loaded by URL (not bundled) so its relative
   // dotnet.js import resolves. See runtimes/csharp/INTEGRATION.md.
   csharp: new CSharpRuntime({ workerUrl: assetUrl('warsha-dotnet/dotnet.worker.js') }),
@@ -47,7 +50,7 @@ const registry: Record<LangId, Runtime> = {
  * long cell must never block Run. The cost (a second Pyodide heap) is paid only
  * by a session that uses both.
  */
-const notebookKernel = new PythonRuntime({ kernel: true })
+const notebookKernel = new PythonRuntime({ ...pythonOptions, kernel: true })
 
 /** The kernel for a notebook file, by its language. Every notebook Warsha opens is Python today. */
 export function kernelFor(notebookPath: string): NotebookKernel | null {

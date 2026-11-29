@@ -508,6 +508,7 @@ export const EN = {
   capWorkers: 'This browser cannot run background tasks, which Warsha needs to run your code.',
   capOpfs:
     'This browser cannot save files on your device, so your work will be lost when you close the tab. Export a .zip before you leave.',
+  capIsolationMobile: 'Update Android System WebView or iOS, then reopen Warsha to run Python, C and C# or use the debugger. You can still edit and export your projects.',
   capIsolation:
     'Java/Python interactive input may not work in this browser yet. Try reloading the page once; if a program still will not accept typed input, use Chrome on Android or on a computer.',
   /** What survives a fatal check — the fatal screen's short list. */
@@ -967,6 +968,11 @@ export const EN = {
   authAddProjectsConfirm: 'Add all',
   authAddProjectsDismiss: 'Not now',
   authSignedInAs: 'Signed in as',
+  deleteAccount: 'Delete Warsha account',
+  accountDeletionDetails: 'This permanently deletes your account, cloud projects and sharing permissions and signs you out on every device. You keep any files already saved on a device or exported. Enter your password to confirm.',
+  accountDeleted: 'Your Warsha account was deleted.',
+  privacyPolicy: 'Privacy policy',
+  authStorageError: 'Could not save the session securely. Unlock your device and try again.',
   authSignOut: 'Sign out',
   authUsageTitle: 'Usage',
   authUsageDocs: 'Projects',

@@ -27,6 +27,10 @@
 # maps to the web server root, not to the page's directory. See INTEGRATION.md.
 set -euo pipefail
 
+# macOS ships shasum, Linux ships sha256sum.
+sha=(sha256sum)
+command -v sha256sum >/dev/null || sha=(shasum -a 256)
+
 VERSION="3.46.0"
 # Verified digest of the artifact this runtime was tested against.
 # Maven Central also publishes ecj-3.46.0.jar.sha1 = e962128cf16c864b61633b5a1c75709b0ba2f017
@@ -38,7 +42,7 @@ dest_dir="${1:-$here}"
 mkdir -p "$dest_dir"
 DEST="$(cd "$dest_dir" && pwd)/ecj.jar"
 
-if [ -f "$DEST" ] && [ "$(sha256sum "$DEST" | cut -d' ' -f1)" = "$SHA256" ]; then
+if [ -f "$DEST" ] && [ "$("${sha[@]}" "$DEST" | cut -d' ' -f1)" = "$SHA256" ]; then
   echo "ecj.jar already present and verified: $DEST"
   exit 0
 fi
@@ -46,7 +50,7 @@ fi
 echo "fetching ECJ ${VERSION} (EPL-2.0) from Maven Central"
 curl -fsSL --max-time 300 "$URL" -o "$DEST"
 
-got="$(sha256sum "$DEST" | cut -d' ' -f1)"
+got="$("${sha[@]}" "$DEST" | cut -d' ' -f1)"
 if [ "$got" != "$SHA256" ]; then
   echo "CHECKSUM MISMATCH" >&2
   echo "  expected $SHA256" >&2
@@ -55,7 +59,7 @@ if [ "$got" != "$SHA256" ]; then
   exit 1
 fi
 echo "sha256 : $got (verified)"
-echo "wrote  : $DEST ($(stat -c%s "$DEST") bytes)"
+echo "wrote  : $DEST ($(wc -c < "$DEST") bytes)"
 echo
 echo "Deployment: this jar is fetched at BUILD time and deployed as a static"
 echo "asset at the SITE ROOT, so CheerpJ can read it as /app/ecj.jar."

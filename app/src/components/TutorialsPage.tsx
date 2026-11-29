@@ -21,7 +21,7 @@ import { Logo } from './Logo'
 
 const PAGE =
   'tutorials-view fixed inset-0 h-[calc(var(--app-h,100dvh)/var(--ui-scale,1))] overflow-y-auto scroller bg-surface-1 ' +
-  'pb-[env(safe-area-inset-bottom)] ps-[max(0px,env(safe-area-inset-left))] pe-[max(0px,env(safe-area-inset-right))]'
+  'pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] ps-[max(0px,env(safe-area-inset-left))] pe-[max(0px,env(safe-area-inset-right))]'
 
 const FIELD =
   'h-9 rounded-md border border-border-control bg-surface-2 text-[length:var(--fs-input)] text-text-1 ' +

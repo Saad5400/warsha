@@ -137,6 +137,7 @@ export interface WarshaApi {
   login(email: string, password: string): Promise<AuthResult>
   /** POST /v1/auth/logout — best-effort revoke of the current session token. */
   logout(): Promise<void>
+  deleteAccount(password: string): Promise<'deleted' | 'invalid' | 'error'>
   /** GET /v1/me — the signed-in account (or null) plus usage, or a typed error. */
   me(): Promise<MeResult>
   /** POST /v1/auth/claim-device — re-own the device's docs to the account; the
@@ -358,6 +359,16 @@ export function createApi(
       } catch {
         return { ok: false, error: 'network' }
       }
+    },
+
+    async deleteAccount(password) {
+      try {
+        const response = await fetch(`${base}/v1/me`, {
+          method: 'DELETE', headers: jsonAuth(), body: JSON.stringify({ password }),
+        })
+        if (response.status === 204) return 'deleted'
+        return response.status === 401 ? 'invalid' : 'error'
+      } catch { return 'error' }
     },
 
     async logout() {

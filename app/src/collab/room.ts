@@ -1,3 +1,4 @@
+import { shareOrigin } from '../mobile'
 /**
  * The `#room=` URL contract — the live-collaboration twin of sharelink.ts's
  * `#share=`. A room id is a ULID (contract §1): it is at once the WebRTC room
@@ -47,7 +48,7 @@ export function peekRoomFromUrl(): string | null {
  *  to nothing on the guest's device; the room join opens/creates the guest's own
  *  project). The room id rides the fragment, so only that reaches the guest. */
 export function buildRoomUrl(roomId: string): string {
-  return `${location.origin}/${PARAM}${roomId}`
+  return `${shareOrigin()}/${PARAM}${roomId}`
 }
 
 /** Writes `#room=<id>` onto the HOST's *current* URL without a navigation, so a

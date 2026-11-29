@@ -77,7 +77,11 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
   // any origin (dev convenience); otherwise only the configured origins are allowed.
   const allowAny = env.CORS_ORIGINS.includes('*')
   await app.register(cors, {
-    origin: allowAny ? true : env.CORS_ORIGINS,
+    origin: allowAny ? true : [
+      ...env.CORS_ORIGINS,
+      // The signed apps use bearer auth and these stable, device-local origins.
+      'https://warsha.localhost', 'http://localhost:18473',
+    ],
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Authorization', 'If-Match', 'Content-Type'],
     maxAge: 86400,
@@ -127,9 +131,8 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
   // Routes.
   registerHealth(app)
   registerDevices(app, env, repo)
-  registerAuth(app, { env, repo, resolveBearer, tickets })
   registerDocs(app, { env, repo, storage, resolveBearer })
-  registerSync(app, {
+  const disconnectAccount = registerSync(app, {
     repo,
     resolveBearer,
     tickets,
@@ -137,5 +140,25 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
     maxSnapshotBytes: env.MAX_SNAPSHOT_BYTES,
   })
 
+  let cleanup: Promise<void> | undefined
+  const drainDeletes = () => {
+    cleanup ??= (async () => {
+      for (const key of await repo.pendingBlobKeys(100)) {
+        try {
+          await storage.delete(key)
+          await repo.finishBlobDelete(key)
+        } catch (err) { app.log.error({ err }, 'retrying account blob deletion later') }
+      }
+    })().catch((err) => app.log.error({ err }, 'account deletion cleanup failed')).finally(() => { cleanup = undefined })
+    return cleanup
+  }
+  app.addHook('onReady', () => drainDeletes())
+  const timer = setInterval(drainDeletes, 60_000)
+  timer.unref()
+  app.addHook('onClose', async () => { clearInterval(timer); await cleanup })
+  registerAuth(app, { env, repo, resolveBearer, tickets, accountDeleted(key, rooms) {
+    disconnectAccount(key, rooms)
+    void drainDeletes()
+  } })
   return app
 }
