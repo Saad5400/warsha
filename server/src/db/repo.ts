@@ -1,6 +1,6 @@
 import { and, desc, eq, gt, sql } from 'drizzle-orm'
 import type { DbHandle, Database } from './client.js'
-import { devices, docAcl, docs, sessions, users } from './schema.js'
+import { devices, docAcl, docs, sessions, users, pendingBlobDeletes } from './schema.js'
 import type {
   AclEntry,
   AclRole,
@@ -27,6 +27,15 @@ type Tx = Parameters<Parameters<Database['transaction']>[0]>[0]
  */
 async function lockOwner(tx: Tx, owner: string): Promise<void> {
   await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${owner}))`)
+}
+
+// A request authenticated just before deletion may still be waiting on the
+// owner lock. Never let that request recreate data for a deleted user.
+async function checkOwner(tx: Tx, owner: string): Promise<void> {
+  await lockOwner(tx, owner)
+  if (!owner.startsWith('user:')) return
+  const [row] = await tx.select({ id: users.id }).from(users).where(eq(users.id, owner.slice(5)))
+  if (!row) throw Object.assign(new Error('Account no longer exists'), { statusCode: 401 })
 }
 
 async function usageForOwner(tx: Tx, owner: string): Promise<Usage> {
@@ -72,7 +81,7 @@ export function createDrizzleRepo(handle: DbHandle): DocRepo {
       }
       const owner = input.owner
       return await db.transaction(async (tx) => {
-        await lockOwner(tx, owner)
+        await checkOwner(tx, owner)
         const usage = await usageForOwner(tx, owner)
         if (usage.docs + 1 > quota.maxDocs) return { status: 'quota', usage }
         const [row] = await tx
@@ -96,7 +105,7 @@ export function createDrizzleRepo(handle: DbHandle): DocRepo {
       // concurrent create-on-first-PUTs to distinct ids cannot all read
       // "under limit" and all insert (finding H6).
       return await db.transaction(async (tx) => {
-        await lockOwner(tx, input.owner)
+        await checkOwner(tx, input.owner)
         const [existing] = await tx
           .select({ id: docs.id })
           .from(docs)
@@ -232,6 +241,29 @@ export function createDrizzleRepo(handle: DbHandle): DocRepo {
       return rows.length > 0 ? toUser(rows[0]!) : null
     },
 
+    async deleteAccount(id, email) {
+      return db.transaction(async (tx) => {
+        const owner = 'user:' + id
+        await lockOwner(tx, owner)
+        const [user] = await tx.select({ id: users.id }).from(users).where(eq(users.id, id))
+        if (!user) return []
+        const removed = await tx.delete(docs).where(eq(docs.owner, owner)).returning({ id: docs.id, key: docs.s3Key })
+        const keys = removed.flatMap(({ key }) => key ? [{ key }] : [])
+        if (keys.length) await tx.insert(pendingBlobDeletes).values(keys).onConflictDoNothing()
+        await tx.delete(docAcl).where(eq(docAcl.email, email))
+        await tx.delete(users).where(eq(users.id, id)) // sessions cascade
+        return removed.map((row) => row.id)
+      })
+    },
+
+    async pendingBlobKeys(limit) {
+      return (await db.select().from(pendingBlobDeletes).limit(limit)).map(({ key }) => key)
+    },
+
+    async finishBlobDelete(key) {
+      await db.delete(pendingBlobDeletes).where(eq(pendingBlobDeletes.key, key))
+    },
+
     async getUserByEmail(email: string): Promise<UserRow | null> {
       const [row] = await db.select().from(users).where(eq(users.email, email)).limit(1)
       return row ? toUser(row) : null
@@ -272,12 +304,12 @@ export function createDrizzleRepo(handle: DbHandle): DocRepo {
     },
 
     async claimDocs(fromOwner: string, toOwner: string): Promise<number> {
-      const rows = await db
-        .update(docs)
-        .set({ owner: toOwner })
-        .where(eq(docs.owner, fromOwner))
-        .returning({ id: docs.id })
-      return rows.length
+      return db.transaction(async (tx) => {
+        await checkOwner(tx, toOwner)
+        const rows = await tx.update(docs).set({ owner: toOwner })
+          .where(eq(docs.owner, fromOwner)).returning({ id: docs.id })
+        return rows.length
+      })
     },
 
     async getAclRole(docId: string, email: string): Promise<AclRole | null> {

@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { FastifyInstance } from 'fastify'
 import { buildApp } from '../src/app.js'
 import { loadEnv } from '../src/env.js'
@@ -117,6 +117,42 @@ describe('auth endpoints (§7.1)', () => {
     const deviceBody = meDevice.json() as { user: null; usage: { limits: { docs: number } } }
     expect(deviceBody.user).toBeNull()
     expect(deviceBody.usage.limits.docs).toBe(10)
+  })
+
+  it('deletes only the authenticated account, revokes all sessions and retries failed snapshot erasure', async () => {
+    const email = 'owner@example.org'
+    const first = (await signup(app, email)).json()
+    const second = (await login(app, email, 'hunter2boat')).json()
+    const other = (await signup(app, 'classmate@example.org')).json()
+    const owned = '01J00000000000000000000001'
+    const shared = '01J00000000000000000000002'
+    for (const [id, user] of [[owned, first.user], [shared, other.user]] as const) {
+      repo.seed({ id, name: null, owner: 'user:' + user.id, s3Key: id, sizeBytes: 1, version: 1,
+        linkAccess: 'none', updatedAt: new Date() })
+      await storage.put(id, new Uint8Array([1]))
+    }
+    await repo.setAclEntry(shared, email, 'editor')
+    const headers = { authorization: 'Bearer ' + first.token }
+    const remove = (password: string) => app.inject({ method: 'DELETE', url: '/v1/me', headers, payload: { password } })
+    expect((await remove('incorrect')).statusCode).toBe(401)
+    expect(await repo.getDoc(owned)).not.toBeNull()
+    const failed = vi.spyOn(storage, 'delete').mockRejectedValueOnce(new Error('storage offline'))
+    expect((await remove('hunter2boat')).statusCode).toBe(204)
+    await vi.waitFor(() => expect(failed).toHaveBeenCalledWith(owned))
+    expect(await repo.pendingBlobKeys(10)).toEqual([owned])
+    expect(await repo.getDoc(owned)).toBeNull()
+    expect(await repo.getDoc(shared)).not.toBeNull()
+    expect(await repo.getAclRole(shared, email)).toBeNull()
+    for (const { token } of [first, second]) {
+      expect((await app.inject({ method: 'GET', url: '/v1/me', headers: { authorization: 'Bearer ' + token } })).statusCode).toBe(401)
+    }
+    expect((await login(app, email, 'hunter2boat')).statusCode).toBe(401)
+    expect((await signup(app, email)).statusCode).toBe(201)
+    // A fresh app process consumes the durable cleanup work left by the outage.
+    await app.close()
+    app = await buildApp({ env: makeEnv(), repo, storage })
+    await app.ready()
+    await vi.waitFor(() => expect(storage.keys()).toEqual([shared]))
   })
 
   it('logout revokes the session token (204, then 401)', async () => {

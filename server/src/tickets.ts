@@ -12,6 +12,7 @@ export interface SignalTicketStore {
   issue(principal: Principal): string
   /** Consume a ticket: returns its principal once, then never again; null if unknown/expired. */
   consume(ticket: string): Principal | null
+  revoke(principalKey: string): void
 }
 
 const DEFAULT_TTL_MS = 60_000
@@ -41,6 +42,10 @@ export function createSignalTicketStore(ttlMs: number = DEFAULT_TTL_MS): SignalT
       const ticket = `tkt_${randomBytes(24).toString('base64url')}`
       map.set(ticket, { principal, expiresAt: now + ttlMs })
       return ticket
+    },
+
+    revoke(principalKey) {
+      for (const [ticket, entry] of map) if (entry.principal.key === principalKey) map.delete(ticket)
     },
 
     consume(ticket: string): Principal | null {

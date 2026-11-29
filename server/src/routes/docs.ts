@@ -224,7 +224,11 @@ export function registerDocs(app: FastifyInstance, deps: DocsDeps): void {
         const result = await repo.createFirstVersion(
           { id, owner: principal.key, s3Key: createKey, sizeBytes: body.byteLength },
           { maxDocs: limits.docs, maxBytes: limits.bytes },
-        )
+        ).catch(async (error: unknown) => {
+          // The account can be deleted after authentication but before this insert.
+          if ((error as { statusCode?: number })?.statusCode === 401) await safeDelete(storage, createKey, request)
+          throw error
+        })
         if (result.status === 'created') {
           await reply.code(200).send({ version: result.version })
           return

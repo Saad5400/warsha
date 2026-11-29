@@ -20,6 +20,7 @@ export interface AuthRoutesDeps {
   env: Env
   repo: DocRepo
   resolveBearer: BearerResolver
+  accountDeleted(id: string, rooms: string[]): void
   tickets: SignalTicketStore
 }
 
@@ -130,6 +131,23 @@ export function registerAuth(app: FastifyInstance, deps: AuthRoutesDeps): void {
       await repo.deleteSession(sha256Hex(request.authToken!))
     }
     await reply.code(204).send()
+  })
+
+  app.delete<{ Body?: { password?: unknown } }>('/v1/me', {
+    preHandler: authenticate, config: authRateLimit,
+  }, async (request, reply) => {
+    const principal = request.principal!
+    if (principal.kind !== 'user' || !principal.email) return reply.code(403).send({ error: 'forbidden' })
+    const password = request.body?.password
+    const user = await repo.getUserByEmail(principal.email)
+    if (!user || user.id !== principal.id || typeof password !== 'string' || password.length > MAX_PASSWORD_LEN
+        || !await argonVerify(user.passwordHash, password)) {
+      return reply.code(401).send({ error: 'unauthorized' })
+    }
+    const rooms = await repo.deleteAccount(user.id, user.email)
+    tickets.revoke(principal.key)
+    deps.accountDeleted(principal.key, rooms)
+    return reply.code(204).send()
   })
 
   app.get('/v1/me', { preHandler: authenticate }, async (request, reply) => {

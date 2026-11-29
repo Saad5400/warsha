@@ -23,6 +23,8 @@ export class FakeRepo implements DocRepo {
   private sessions = new Map<string, SessionRow>() // by tokenHash
   private acl = new Map<string, Map<string, AclRole>>() // docId -> email -> role
 
+  private pendingDeletes = new Set<string>()
+
   seed(row: DocRow): void {
     this.docs.set(row.id, { ...row })
   }
@@ -179,6 +181,23 @@ export class FakeRepo implements DocRepo {
     this.users.set(row.id, row)
     return { ...row }
   }
+
+  async deleteAccount(id: string, email: string): Promise<string[]> {
+    const deleted: string[] = []
+    for (const row of this.docs.values()) {
+      if (row.owner !== 'user:' + id) continue
+      deleted.push(row.id)
+      if (row.s3Key) this.pendingDeletes.add(row.s3Key)
+      await this.deleteDoc(row.id)
+    }
+    for (const entries of this.acl.values()) entries.delete(email)
+    for (const [key, session] of this.sessions) if (session.userId === id) this.sessions.delete(key)
+    this.users.delete(id)
+    return deleted
+  }
+
+  async pendingBlobKeys(limit: number) { return [...this.pendingDeletes].slice(0, limit) }
+  async finishBlobDelete(key: string) { this.pendingDeletes.delete(key) }
 
   async getUserByEmail(email: string): Promise<UserRow | null> {
     for (const u of this.users.values()) {

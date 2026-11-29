@@ -128,6 +128,9 @@ export interface DocRepo {
 
   /** Insert a user. Returns null when the email is already taken. */
   createUser(input: { id: string; email: string; passwordHash: string }): Promise<UserRow | null>
+  deleteAccount(id: string, email: string): Promise<string[]>
+  pendingBlobKeys(limit: number): Promise<string[]>
+  finishBlobDelete(key: string): Promise<void>
   getUserByEmail(email: string): Promise<UserRow | null>
 
   createSession(input: { tokenHash: string; userId: string; expiresAt: Date }): Promise<void>

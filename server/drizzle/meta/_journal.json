@@ -15,6 +15,13 @@
       "when": 1786476007236,
       "tag": "0001_phase2_accounts_sharing",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1795986902292,
+      "tag": "0002_account_blob_deletion",
+      "breakpoints": true
     }
   ]
 }
