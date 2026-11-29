@@ -7,6 +7,7 @@ work="$RUNNER_TEMP/warsha-signing"
 mkdir -p "$work" "$RUNNER_TEMP/warsha-delivery"
 chain="$work/signing.keychain-db"
 trap 'security delete-keychain "$chain" 2>/dev/null || true' EXIT
+echo "Importing the distribution identity"
 pw=$(openssl rand -hex 24)
 security create-keychain -p "$pw" "$chain"
 security set-keychain-settings -lut 1800 "$chain"
@@ -16,6 +17,7 @@ printf %s "$IOS_APP_STORE_PROFILE_BASE64" | base64 -D > "$work/profile.mobilepro
 security import "$work/dist.p12" -k "$chain" -P "$IOS_DISTRIBUTION_P12_PASSWORD" -T /usr/bin/codesign -T /usr/bin/security
 security list-keychains -d user -s "$chain" "$HOME/Library/Keychains/login.keychain-db"
 security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$pw" "$chain" >/dev/null
+echo "Checking the provisioning profile"
 security cms -D -i "$work/profile.mobileprovision" > "$work/profile.plist"
 uuid=$(plutil -extract UUID raw -o - "$work/profile.plist")
 test "$(plutil -extract Entitlements.application-identifier raw -o - "$work/profile.plist")" = '629434R6B3.sa.sb.warsha'
@@ -34,7 +36,8 @@ p.write_text(s.replace('CODE_SIGN_STYLE = Automatic;', '''CODE_SIGN_STYLE = Manu
                 "CODE_SIGN_IDENTITY[sdk=iphoneos*]" = "Apple Distribution";
                 "PROVISIONING_PROFILE_SPECIFIER[sdk=iphoneos*]" = "Warsha App Store";'''))
 PY
-xcodebuild -quiet -workspace app/ios/App/App.xcworkspace -scheme App -configuration Release \
+echo "Archiving the device build"
+xcodebuild -workspace app/ios/App/App.xcworkspace -scheme App -configuration Release \
   -destination 'generic/platform=iOS' -archivePath "$work/Warsha.xcarchive" \
   -derivedDataPath "$RUNNER_TEMP/warsha-device-dd" COMPILER_INDEX_STORE_ENABLE=NO archive
 cat >"$work/export.plist" <<'PLIST'
@@ -47,7 +50,8 @@ cat >"$work/export.plist" <<'PLIST'
 <key>provisioningProfiles</key><dict><key>sa.sb.warsha</key><string>Warsha App Store</string></dict>
 </dict></plist>
 PLIST
-xcodebuild -quiet -exportArchive -archivePath "$work/Warsha.xcarchive" \
+echo "Exporting the signed archive"
+xcodebuild -exportArchive -archivePath "$work/Warsha.xcarchive" \
   -exportOptionsPlist "$work/export.plist" -exportPath "$work/export"
 cp "$work"/export/*.ipa "$RUNNER_TEMP/warsha-delivery/Warsha-1.0-1.ipa"
 unzip -q "$RUNNER_TEMP/warsha-delivery/Warsha-1.0-1.ipa" -d "$work/check"

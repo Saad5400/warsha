@@ -42,7 +42,6 @@ jobs:
           unzip -qo "$RUNNER_TEMP/warsha-xcode-inputs.zip"
           cmp app/ios/App/Podfile.lock app/ios/App/Pods/Manifest.lock
           xcodebuild -version
-          python3 tools/ios-release/screens.py boot
       - name: Archive, export and verify distribution IPA
         env:
           IOS_DISTRIBUTION_P12_BASE64: ${{ secrets.IOS_DISTRIBUTION_P12_BASE64 }}
@@ -56,6 +55,7 @@ jobs:
       - name: Build and exercise the iPhone and iPad app
         run: |
           xcodebuild -quiet -workspace app/ios/App/App.xcworkspace -scheme App -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/warsha-sim-dd" ARCHS=arm64 CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO build
+          python3 tools/ios-release/screens.py boot
           python3 tools/ios-release/screens.py capture
       - name: Preserve simulator evidence in private staging
         if: always()

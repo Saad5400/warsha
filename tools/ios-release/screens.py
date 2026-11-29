@@ -77,8 +77,11 @@ for kind, udid in selected.items():
     ready.clear()
     subprocess.run(sim + ['launch',udid,'sa.sb.warsha','-AppleLanguages','(ar)','-AppleLocale','ar_SA'],check=True)
     ok = ready.wait(timeout=50)
-    image=temp/'warsha-delivery'/f'{kind}-python.png'
-    subprocess.run(sim + ['io',udid,'screenshot',str(image)],check=True)
     print(f'{kind} Python output verified: {ok}',flush=True)
-    subprocess.run(sim + ['shutdown',udid],check=False)
-    if not ok: raise RuntimeError(f'{kind} did not produce expected Python output')
+    try:
+        if not ok:
+            raise RuntimeError(f'{kind} did not produce expected Python output')
+        image = temp / 'warsha-delivery' / f'{kind}-python.png'
+        subprocess.run(sim + ['io', udid, 'screenshot', str(image)], check=True)
+    finally:
+        subprocess.run(sim + ['shutdown', udid], check=False)
