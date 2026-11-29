@@ -1,0 +1,79 @@
+PODS:
+  - Alamofire (5.10.2)
+  - AparajitaCapacitorSecureStorage (8.0.1):
+    - Capacitor
+    - KeychainSwift (~> 21.0)
+  - Capacitor (8.5.3):
+    - CapacitorCordova
+  - CapacitorApp (8.1.2):
+    - Capacitor
+  - CapacitorCordova (8.5.3)
+  - CapacitorFilesystem (8.1.3):
+    - Capacitor
+    - IONFilesystemLib (~> 1.1.1)
+  - CapacitorShare (8.0.2):
+    - Capacitor
+  - CapgoCapacitorUpdater (8.51.25):
+    - Alamofire (= 5.10.2)
+    - Capacitor
+    - Version (= 0.8.0)
+    - ZIPFoundation (~> 0.9)
+  - GCDWebServer/Core (3.5.4)
+  - IONFilesystemLib (1.1.4)
+  - KeychainSwift (21.0.0)
+  - Version (0.8.0)
+  - ZIPFoundation (0.9.21)
+
+DEPENDENCIES:
+  - "AparajitaCapacitorSecureStorage (from `../../node_modules/@aparajita/capacitor-secure-storage`)"
+  - "Capacitor (from `../../node_modules/@capacitor/ios`)"
+  - "CapacitorApp (from `../../node_modules/@capacitor/app`)"
+  - "CapacitorCordova (from `../../node_modules/@capacitor/ios`)"
+  - "CapacitorFilesystem (from `../../node_modules/@capacitor/filesystem`)"
+  - "CapacitorShare (from `../../node_modules/@capacitor/share`)"
+  - "CapgoCapacitorUpdater (from `../../node_modules/@capgo/capacitor-updater`)"
+  - GCDWebServer/Core (= 3.5.4)
+
+SPEC REPOS:
+  trunk:
+    - Alamofire
+    - GCDWebServer
+    - IONFilesystemLib
+    - KeychainSwift
+    - Version
+    - ZIPFoundation
+
+EXTERNAL SOURCES:
+  AparajitaCapacitorSecureStorage:
+    :path: "../../node_modules/@aparajita/capacitor-secure-storage"
+  Capacitor:
+    :path: "../../node_modules/@capacitor/ios"
+  CapacitorApp:
+    :path: "../../node_modules/@capacitor/app"
+  CapacitorCordova:
+    :path: "../../node_modules/@capacitor/ios"
+  CapacitorFilesystem:
+    :path: "../../node_modules/@capacitor/filesystem"
+  CapacitorShare:
+    :path: "../../node_modules/@capacitor/share"
+  CapgoCapacitorUpdater:
+    :path: "../../node_modules/@capgo/capacitor-updater"
+
+SPEC CHECKSUMS:
+  Alamofire: 7193b3b92c74a07f85569e1a6c4f4237291e7496
+  AparajitaCapacitorSecureStorage: 3a26b600a79edc3833a14afb7cc3ee1b1b13c6d1
+  Capacitor: 17e970df74ced80ad73f1bf99f2c53aa6fcabde0
+  CapacitorApp: 542f92c179e3e08ed5d787846bcfa1b377e9745e
+  CapacitorCordova: 0b7326439c7a09fc5d20eced5e0dab986327a493
+  CapacitorFilesystem: 8ad396fd0d680c15d018577f3d92dc1397f477de
+  CapacitorShare: fdeee71ebc13dca43967805adf2dea57871c216a
+  CapgoCapacitorUpdater: f1e305d4e24765c2a2ea4e26e67c52c1f13be2c7
+  GCDWebServer: 2c156a56c8226e2d5c0c3f208a3621ccffbe3ce4
+  IONFilesystemLib: e6610c2b260d15e4b9cb9d5e37a87095479b669e
+  KeychainSwift: 4a71a45c802fd9e73906457c2dcbdbdc06c9419d
+  Version: de5907f2c5d0f3cf21708db7801d1d5401139486
+  ZIPFoundation: 615b6d5e72037b6d5d83eb77efcb8b55f0eca272
+
+PODFILE CHECKSUM: 6fb53bf44309951dd43a9c979f7c3c62d423a8e8
+
+COCOAPODS: 1.16.2
