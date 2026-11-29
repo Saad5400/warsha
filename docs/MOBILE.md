@@ -45,7 +45,7 @@ Deploy the API and database migration with the web frontend before submitting th
 
 | Website build argument | Value |
 | --- | --- |
-| `WARSHA_ANDROID_CERT_SHA256` | Colon-delimited SHA-256 fingerprint of the **Play app signing certificate**. Comma-separate fingerprints during a signing-key rotation. |
+| `WARSHA_ANDROID_CERT_SHA256` | Colon-delimited SHA-256 fingerprint of the **Play app signing certificate**. Production defaults to the certificate from Warsha’s Play Console Digital Asset Links snippet. Comma-separate fingerprints during a signing-key rotation. |
 | `WARSHA_APPLE_TEAM_ID` | Apple Developer team ID for `sa.sb.warsha`. The production site defaults to the registered team `629434R6B3`. Enable Associated Domains for that App ID and provisioning profile. |
 
 After deployment, request `/.well-known/assetlinks.json` and `/.well-known/apple-app-site-association` on `warsha.sb.sa` and open a real project and room link on a signed device. An unsigned simulator build or debug APK cannot establish production domain ownership.

@@ -74,7 +74,9 @@ function warshaSiteOrigin(): Plugin {
     // future build that stops emitting them fails loudly instead of silently
     // serving HTML again.
     async generateBundle() {
-      const fingerprints = (process.env.WARSHA_ANDROID_CERT_SHA256 || '').split(',').map((v) => v.trim()).filter(Boolean)
+      // Play Console's Digital Asset Links snippet for the Warsha listing.
+      const playCertificate = '9D:32:6F:4E:6F:BB:AC:E0:2B:B4:82:2D:22:65:3F:7D:35:69:25:08:A8:36:A1:83:88:91:49:C9:A4:07:58:5B'
+      const fingerprints = (process.env.WARSHA_ANDROID_CERT_SHA256 || (origin === DEFAULT_ORIGIN ? playCertificate : '')).split(',').map((v) => v.trim()).filter(Boolean)
       if (fingerprints.length) {
         if (!fingerprints.every((v) => /^(?:[\da-f]{2}:){31}[\da-f]{2}$/i.test(v))) throw new Error('Invalid Android signing fingerprint')
         const target = { namespace: 'android_app', package_name: 'sa.sb.warsha', sha256_cert_fingerprints: fingerprints }
