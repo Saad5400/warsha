@@ -75,10 +75,7 @@ export class NotebookDocument {
       path,
       kernel,
       {
-        files: () => {
-          this.flush()
-          return this.io.files()
-        },
+        files: () => this.files(),
         workspace: () => this.owner,
         cell: (id) => this.model?.cells.find((c) => c.id === id),
         update: (id, fn) => this.updateCell(id, fn),
@@ -90,6 +87,12 @@ export class NotebookDocument {
       },
       () => this.io.messages(),
     )
+  }
+
+  /** The project's files as a cell sees them (pending notebook edits written first). */
+  files(): SourceFile[] {
+    this.flush()
+    return this.io.files()
   }
 
   /** The I/O can change under an open notebook (collab attached, a new project instance). */

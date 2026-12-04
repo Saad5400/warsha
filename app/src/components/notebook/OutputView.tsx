@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { recording } from '../../recording'
 import { joinText, type NbOutput } from '../../notebook/nbformat'
 import { parseAnsi } from '../../notebook/ansi'
 import { streamDisplay } from '../../notebook/outputs'
@@ -81,6 +82,7 @@ tbody tr:nth-child(odd){background:color-mix(in srgb, ${v('--surface-3')} 45%, t
 tbody tr:hover{background:${v('--surface-3')}}
 img,svg{max-width:100%;height:auto}
 pre,code{font-family:${v('--font-code')}}
+${recording ? `html,body{font-size:${recording.outputFontSize}px}table{font-size:${recording.outputFontSize}px}th,td{padding:5px 14px}` : ''}
 `
 }
 

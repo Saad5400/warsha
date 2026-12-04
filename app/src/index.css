@@ -1984,3 +1984,54 @@ html[data-kb='open'] .app-shell {
  * So: do not re-add `.cm-*` rules here. They will look like they work and won't.
  * Editor chrome tokens (--code-*) are still defined in tokens.css and consumed by
  * that theme. Diagnosed by ui-files. */
+
+/* ---------------------------------------------------- recording mode ------ *
+ * `?record=1` (src/recording.ts) — a presentation layout for recording teaching
+ * videos. Everything here is keyed on `html[data-recording]`, which only that
+ * URL sets, so no student ever sees it. Unlayered (outranks the utilities) and
+ * `!important` where CodeMirror's own unlayered style modules are the opponent
+ * (see the note above).
+ *
+ * What it takes out of shot: the activity bar, breadcrumbs, status bar and
+ * folded console strip (the side bar starts closed, App.tsx); toasts (a script
+ * learns of failures from the API's results, not a toast); anything that shows
+ * only on hover or focus (cell toolbars, insert chips, the output ⋯);
+ * CodeMirror's tooltips (hover docs, completion, lint); the caret's blink (a
+ * steady caret, not a flicker frame to frame); transitions (a screenshot never
+ * lands mid-fade); and the output's height cap (a DataFrame is shown whole, not
+ * cut and faded). Text sizes follow `&fontSize=`: code through the editor's own
+ * setting, output text and markdown from the variables recording.ts writes on
+ * <html>. */
+html[data-recording] :is(.activity-bar, .breadcrumbs, .status-bar, .console-panel:not(.console-panel--open), .toast-stack) {
+  display: none !important;
+}
+html[data-recording] *,
+html[data-recording] *::before,
+html[data-recording] *::after {
+  transition-duration: 0s !important;
+  transition-delay: 0s !important;
+}
+html[data-recording] .cm-cursorLayer {
+  animation: none !important;
+}
+html[data-recording] .cm-tooltip,
+html[data-recording] .cm-tooltip-autocomplete,
+html[data-recording] .cm-panels {
+  display: none !important;
+}
+html[data-recording] .nb-cell [role='toolbar'],
+html[data-recording] [data-gap] > div,
+html[data-recording] [data-gap-always],
+html[data-recording] [data-output-menu] {
+  display: none !important;
+}
+html[data-recording] [data-output-scroll='capped'] {
+  max-height: none;
+  mask-image: none !important;
+}
+html[data-recording] .nb-outputs pre {
+  font-size: var(--rec-out-font);
+}
+html[data-recording] .nb-cell .nb-md {
+  zoom: var(--rec-md-zoom);
+}

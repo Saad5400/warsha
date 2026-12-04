@@ -9,6 +9,7 @@ import { CrashScreen } from './components/CrashScreen'
 import { ToastProvider } from './components/ui/Toast'
 import { DialogProvider } from './components/ui/DialogProvider'
 import { initLocale } from './i18n/locale'
+import { installRecording } from './recording'
 import { watchForStaleBuild } from './ui/staleBuild'
 import { installGlobalErrorReporting } from './analytics'
 
@@ -18,6 +19,8 @@ if (!host) throw new Error('missing #root')
 // Before first render, so `<html dir>` is right when the shell paints — resolving it
 // inside React would flash one LTR frame first.
 initLocale()
+// `?record=1` only: the presentation layout's <html> flags and window.__warshaRecorder.
+installRecording()
 
 /** An unwaited promise is invisible on a student's iPad (no devtools) — just a button
  *  that did nothing. Not surfaced to the student (the UI usually already reported the
