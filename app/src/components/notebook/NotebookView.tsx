@@ -25,6 +25,7 @@ import { Button } from '../ui/Button'
 import { useDialogs } from '../ui/DialogProvider'
 import { EditorView } from '@codemirror/view'
 import { Menu, type MenuAnchor, type MenuItem } from '../ui/Menu'
+import { recording, registerRecorderNotebook } from '../../recording'
 import { IconClear, IconDownload, IconMore, IconPlus, IconRestart, IconRunAll, IconStop, IconCode, IconText, IconFileLines } from '../ui/Icons'
 
 const DESK = '(min-width: 900px) and (hover: hover) and (pointer: fine)'
@@ -133,6 +134,8 @@ function Gap({ always, chips, onAdd }: { always: boolean; chips: boolean; onAdd(
 
 const LINE_NUMBERS_KEY = 'warsha.notebook.lineNumbers'
 const readLineNumbers = () => {
+  // A recording that names it wins, unsaved.
+  if (recording?.lineNumbers != null) return recording.lineNumbers
   try {
     return localStorage.getItem(LINE_NUMBERS_KEY) === '1'
   } catch {
@@ -172,7 +175,8 @@ export function NotebookView(props: NotebookViewProps) {
   // Keep a selection.
   useEffect(() => {
     if (!nb) return
-    if (!selected || !nb.cells.some((c) => c.id === selected)) setSelected(nb.cells[0]?.id ?? null)
+    // A recording starts (and may stay) with nothing selected: no rail, no toolbar in shot.
+    if (selected ? !nb.cells.some((c) => c.id === selected) : !recording) setSelected(recording ? null : (nb.cells[0]?.id ?? null))
   }, [nb, selected])
 
   /* ---- cell context for completion: the code of the cells above, IPython syntax rewritten ---- */
@@ -271,6 +275,30 @@ export function NotebookView(props: NotebookViewProps) {
     },
     [doc, focusCell],
   )
+
+  /* ---- recording mode's script API (src/recording.ts); inert unless ?record=1 ---- */
+  useEffect(() => {
+    if (!recording) return
+    return registerRecorderNotebook({
+      path,
+      doc,
+      scroller: () => scroller.current,
+      editor: (id) => editors.current.get(id),
+      insert: (index, type, source) => {
+        let id = ''
+        doc.replace((m) => {
+          const cell = newCell(type, source, cellIds(m))
+          id = cell.id
+          const next = m.cells.slice()
+          next.splice(index, 0, cell)
+          return { ...m, cells: next }
+        })
+        setSelected(id)
+        return id
+      },
+      select: setSelected,
+    })
+  }, [path, doc])
 
   /* ---- running ---- */
 

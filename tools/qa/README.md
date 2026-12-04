@@ -115,3 +115,63 @@ the two checks that need PyPI.
 covers the gutter, toolbar, sidebar and keys. They need the **dev server** (`npm run dev`), because
 they use the dev-only `window.__warshaRuntime` seam. Same `WARSHA_URL`/`CHROME`/`WARSHA_SHOTS` env
 vars. Run them one at a time — the C engine is memory-hungry.
+
+## Recording mode
+
+`?record=1` turns the app into a presentation surface for recording teaching videos, and
+gives scripts a small API, `window.__warshaRecorder` (`app/src/recording.ts`). It exists only
+when the URL asks for it; nothing it changes is saved to the visitor's preferences.
+
+| Parameter | Default | Effect |
+| --- | --- | --- |
+| `record=1` | — | Turns the mode on. |
+| `fontSize=N` | `20` | Code font, CSS px (10–48). Output text and markdown scale with it (output at 90%). |
+| `lineNumbers=1` / `0` | the visitor's setting | Line numbers in code cells. |
+| `lang=en` / `ar` | as usual | Combines as normal. |
+
+The layout: side bar closed; no activity bar, breadcrumbs, status bar, folded console strip
+or toasts; no hover-only chrome (cell toolbars, insert chips, the output ⋯); no CodeMirror
+tooltips or completion popup; a steady caret; no transitions; outputs shown at full height.
+
+```js
+const rec = window.__warshaRecorder
+await rec.load([{ name: 'lab.ipynb', content: ipynbText }, { name: 'scores.csv', content: csvText }])
+await rec.ready({ warm: 'import pandas' })   // boot Python; pre-import in a throwaway namespace
+const id = await rec.newCodeCell()           // appended; no stray cells, ever
+await rec.type(id, 'import pandas as pd\ndf = pd.read_csv("scores.csv")\ndf', { cps: 14 })
+const { state, executionCount, outputs } = await rec.run(id)   // no new cell after it
+await rec.scrollTo(id, { align: 'start', smooth: true })
+const r = await rec.rects(id)
+// r.cell, r.code, r.output: {x, y, width, height} in CSS px, relative to the viewport
+// r.lines:       [{ n, text, rect /* the line's ink */, row /* full-width row */ }]
+// r.outputLines: [{ kind: 'text' | 'row' | 'block', text, rect }] — a DataFrame gives one 'row' per <tr>
+```
+
+| Call | Resolves |
+| --- | --- |
+| `load(files, { name? })` | New project ▸ Import without dialogs; `files` are `{ name, content: string \| Uint8Array \| ArrayBuffer \| Blob }`. Opens the `.ipynb` as the only tab; resolves `{ notebook }` once it is on screen. Rejects if a file would be left out (binary, too large). |
+| `ready({ warm?, timeoutMs? })` | Once Python has booted (and `warm` ran). The kernel pill reads "ready"; no cell or execution count is touched. |
+| `cells()` | `[{ id, type, source }]` — synchronous. |
+| `newCodeCell(source?, { after? })` / `newTextCell(source, { after? })` | The new cell's id, once rendered. The new cell is selected, not focused. |
+| `type(id, text, { cps? })` | When the last character is in. Exactly `text` arrives (no auto-indent, auto-closed brackets or completion), appended at the end of the cell, `cps` characters per second (default 14), paced against the clock. |
+| `run(id, { timeoutMs? })` | `{ state, executionCount, outputs }` (nbformat outputs) once the cell finished and its output frames painted. The editor is blurred so no caret sits over the result. |
+| `scrollTo(id, { align?, smooth? })` | Once the scroll settled. `align`: `start` (default), `center`, `end`, `nearest`. |
+| `rects(id)` | `{ cell, code, lines, output, outputLines }` as above. With `deviceScaleFactor: 2`, multiply by 2 for screenshot pixels. |
+| `select(id \| null)` | Selects a cell (or none) and blurs any editor. |
+
+A script must wait past the first visit's cross-origin-isolation reload before calling it:
+
+```js
+await page.goto(`${URL}?record=1&lang=en&fontSize=20`)
+await page.waitForFunction(() => self.crossOriginIsolated && window.__warshaRecorder)
+```
+
+`recording-check.mjs` drives all of it against the real kernel (30 checks: the API only with
+the flag, the layout, verbatim typing and its pace, no stray cell, DataFrame row rects inside
+the output, font sizes, preferences untouched) and saves `recording-*.png` at 1280×720 @2x,
+one with the reported rects drawn on top:
+
+```bash
+cd app && npx vite --port 8150 --strictPort --host 127.0.0.1
+cd tools/qa && WARSHA_URL=http://127.0.0.1:8150/ node recording-check.mjs
+```
