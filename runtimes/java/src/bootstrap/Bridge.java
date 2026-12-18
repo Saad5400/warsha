@@ -85,6 +85,12 @@ public class Bridge {
      */
     public static native String debugPoll();
 
+    /**
+     * A test run's result (see warsha.junit.Runner), as JSON, sent once after
+     * the human-readable report is on the console and before phaseDone("run").
+     */
+    public static native void testReport(String json);
+
     public static void installStdin() {
         System.setIn(new InputStream() {
             private byte[] buf = new byte[0];

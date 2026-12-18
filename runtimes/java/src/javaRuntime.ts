@@ -31,6 +31,7 @@ type FromWorker =
   | { type: 'internal'; level: string; text: string; noise: boolean }
   | { type: 'repaired'; text: string }
   | { type: 'warm' }
+  | { type: 'tests'; json: string }
 
 export interface JavaRuntimeOptions {
   /**
@@ -54,6 +55,10 @@ export interface JavaRuntimeOptions {
    * root. Built by runtimes/java/build-bootstrap.sh.
    */
   bootJarPath?: string
+  /** Where CheerpJ can read JUnit (junit-platform-console-standalone). Same rules as `compilerJarPath`. */
+  junitJarPath?: string
+  /** Where CheerpJ can read warsha-junit.jar, Warsha's test runner. Same rules as `compilerJarPath`. */
+  junitRunnerJarPath?: string
   /** CheerpJ loader directory. Pinned to 4.3; overriding it is untested. */
   cdnBase?: string
   /**
@@ -71,6 +76,22 @@ export interface JavaRuntimeOptions {
    * reporting; never contains the student's code, input or output.
    */
   onIncident?(incident: { kind: 'crash' | 'repaired'; message: string; source?: string; phase: string; recovered: boolean }): void
+}
+
+/**
+ * What a run of a JUnit test class found (bootstrap/Launcher + junit/Runner).
+ * The console shows the same thing as text; this is for a caller that wants it
+ * as data -- `JavaRuntime.lastTests` after the run ends.
+ */
+export interface JavaTestReport {
+  /** Binary name of the test class, e.g. "CalculatorTest". */
+  class: string
+  passed: number
+  failed: number
+  skipped: number
+  /** Wall time of the whole test run inside the JVM. */
+  ms: number
+  tests: { name: string; status: 'passed' | 'failed' | 'skipped'; ms: number; message?: string }[]
 }
 
 /** A running Java program. Extends the contract with writeEof(). */
@@ -140,6 +161,8 @@ export class JavaRuntime implements Runtime {
   private readonly workerUrl: string
   private readonly compilerJarPath: string
   private readonly bootJarPath: string
+  private readonly junitJarPath: string
+  private readonly junitRunnerJarPath: string
   private readonly cdnBase: string | undefined
   private readonly onInternalLog: JavaRuntimeOptions['onInternalLog']
   private readonly onIncident: JavaRuntimeOptions['onIncident']
@@ -171,6 +194,8 @@ export class JavaRuntime implements Runtime {
 
   /** Timings of the most recent run, for diagnostics and the harness. */
   lastRun: { compileMs: number; runMs: number } | null = null
+  /** The most recent run's test result, when it ran a JUnit test class; null otherwise. */
+  lastTests: JavaTestReport | null = null
   /** Timings of the most recent engine boot. */
   lastBoot: { initMs: number; warmMs: number } | null = null
 
@@ -189,6 +214,8 @@ export class JavaRuntime implements Runtime {
     this.workerUrl = String(options.workerUrl ?? DEFAULT_WORKER_URL)
     this.compilerJarPath = options.compilerJarPath ?? '/app/ecj.jar'
     this.bootJarPath = options.bootJarPath ?? '/app/warsha-boot.jar'
+    this.junitJarPath = options.junitJarPath ?? '/app/junit.jar'
+    this.junitRunnerJarPath = options.junitRunnerJarPath ?? '/app/warsha-junit.jar'
     this.cdnBase = options.cdnBase
     this.onInternalLog = options.onInternalLog
     this.onIncident = options.onIncident
@@ -321,6 +348,7 @@ export class JavaRuntime implements Runtime {
     const active: Active = { io, runId, ended: false, awaitingStdin: false, debug }
     this.active = active
     this.lastRun = null
+    this.lastTests = null
 
     // The compile happens INSIDE the run, and on a JVM that has not compiled
     // yet it is the longest phase there is (~12s of ECJ class loading; see
@@ -535,6 +563,8 @@ export class JavaRuntime implements Runtime {
       type: 'init',
       compilerJarPath: this.compilerJarPath,
       bootJarPath: this.bootJarPath,
+      junitJarPath: this.junitJarPath,
+      junitRunnerJarPath: this.junitRunnerJarPath,
       cdnBase: this.cdnBase,
     })
     return promise
@@ -650,6 +680,14 @@ export class JavaRuntime implements Runtime {
 
       case 'internal':
         this.onInternalLog?.({ level: message.level, text: message.text, noise: message.noise })
+        return
+
+      case 'tests':
+        try {
+          this.lastTests = JSON.parse(message.json) as JavaTestReport
+        } catch {
+          this.lastTests = null
+        }
         return
 
       case 'warm':

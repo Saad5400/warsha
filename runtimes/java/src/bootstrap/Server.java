@@ -34,7 +34,15 @@ import java.util.Map;
  */
 public class Server {
 
+    /**
+     * args: [junit jar, junit runner jar], both CheerpJ paths (/app/...), both
+     * optional -- a deploy without them simply cannot run tests.
+     */
     public static void main(String[] args) {
+        if (args.length >= 2 && !args[0].isEmpty() && !args[1].isEmpty()) {
+            Build.junitJar = args[0];
+            Build.junitRunnerJar = args[1];
+        }
         // Force-load the whole bootstrap now. An incomplete or mismatched
         // warsha-boot.jar must fail HERE, where the worker reports a broken
         // engine, and not later inside a student's run.

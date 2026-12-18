@@ -18,10 +18,19 @@
 # and ToolProvider.getSystemJavaCompiler() returns null), so an in-browser
 # javac is not an option on any runtime version.
 #
+# JUnit = the JUnit 5 platform, Jupiter and Vintage engines in ONE jar
+# (junit-platform-console-standalone), which is what a test class compiles and
+# runs against -- @Test, assertEquals, assertThrows. Fetched alongside ECJ.
+#   licence : EPL-2.0 (redistributable; see META-INF/LICENSE-*.md inside the jar)
+#   origin  : Maven Central, org.junit.platform:junit-platform-console-standalone
+#   version : 1.11.4 -- the version catodemy's video studio runs its tests with
+#   size    : 2.8 MB, read by CheerpJ in byte ranges and ONLY by a project that
+#             imports org.junit (bootstrap/Build.java, bootstrap/Launcher.java)
+#
 # Usage:  ./fetch-compiler.sh [destination-dir]
 #
-#   no argument   -> runtimes/java/ecj.jar          (the harness web root)
-#   app/public    -> app/public/ecj.jar             (what the app build wants)
+#   no argument   -> runtimes/java/ecj.jar + junit.jar     (the harness web root)
+#   app/public    -> app/public/ecj.jar + junit.jar        (what the app build wants)
 #
 # The jar must end up at the DEPLOYED SITE ROOT, because CheerpJ's /app/ mount
 # maps to the web server root, not to the page's directory. See INTEGRATION.md.
@@ -31,38 +40,49 @@ set -euo pipefail
 sha=(sha256sum)
 command -v sha256sum >/dev/null || sha=(shasum -a 256)
 
-VERSION="3.46.0"
-# Verified digest of the artifact this runtime was tested against.
-# Maven Central also publishes ecj-3.46.0.jar.sha1 = e962128cf16c864b61633b5a1c75709b0ba2f017
-SHA256="d0d43f8e2d7003e5efed612e2cbb5f01870043397d8f1bbe536fd9128f4fcbf7"
-URL="https://repo1.maven.org/maven2/org/eclipse/jdt/ecj/${VERSION}/ecj-${VERSION}.jar"
-
 here="$(cd "$(dirname "$0")" && pwd)"
 dest_dir="${1:-$here}"
 mkdir -p "$dest_dir"
-DEST="$(cd "$dest_dir" && pwd)/ecj.jar"
+dest_dir="$(cd "$dest_dir" && pwd)"
 
-if [ -f "$DEST" ] && [ "$("${sha[@]}" "$DEST" | cut -d' ' -f1)" = "$SHA256" ]; then
-  echo "ecj.jar already present and verified: $DEST"
-  exit 0
-fi
+# fetch <file name> <sha256> <url> <what>
+fetch() {
+  local DEST="$dest_dir/$1" SHA256="$2" URL="$3"
+  if [ -f "$DEST" ] && [ "$("${sha[@]}" "$DEST" | cut -d' ' -f1)" = "$SHA256" ]; then
+    echo "$1 already present and verified: $DEST"
+    return 0
+  fi
+  echo "fetching $4 from Maven Central"
+  curl -fsSL --max-time 300 "$URL" -o "$DEST"
+  local got
+  got="$("${sha[@]}" "$DEST" | cut -d' ' -f1)"
+  if [ "$got" != "$SHA256" ]; then
+    echo "CHECKSUM MISMATCH for $1" >&2
+    echo "  expected $SHA256" >&2
+    echo "  got      $got" >&2
+    rm -f "$DEST"
+    exit 1
+  fi
+  echo "sha256 : $got (verified)"
+  echo "wrote  : $DEST ($(wc -c < "$DEST") bytes)"
+}
 
-echo "fetching ECJ ${VERSION} (EPL-2.0) from Maven Central"
-curl -fsSL --max-time 300 "$URL" -o "$DEST"
+VERSION="3.46.0"
+# Verified digest of the artifact this runtime was tested against.
+# Maven Central also publishes ecj-3.46.0.jar.sha1 = e962128cf16c864b61633b5a1c75709b0ba2f017
+fetch ecj.jar "d0d43f8e2d7003e5efed612e2cbb5f01870043397d8f1bbe536fd9128f4fcbf7" \
+  "https://repo1.maven.org/maven2/org/eclipse/jdt/ecj/${VERSION}/ecj-${VERSION}.jar" \
+  "ECJ ${VERSION} (EPL-2.0)"
 
-got="$("${sha[@]}" "$DEST" | cut -d' ' -f1)"
-if [ "$got" != "$SHA256" ]; then
-  echo "CHECKSUM MISMATCH" >&2
-  echo "  expected $SHA256" >&2
-  echo "  got      $got" >&2
-  rm -f "$DEST"
-  exit 1
-fi
-echo "sha256 : $got (verified)"
-echo "wrote  : $DEST ($(wc -c < "$DEST") bytes)"
+JUNIT_VERSION="1.11.4"
+# Maven Central also publishes the .jar.sha1 = 44650aaff63a4dbb63cb0bf0f3725a4eb9406da1
+fetch junit.jar "b016ef6b1c3454d6d7c2c88ce081dabf289699686af6622d6e4e2e1b54b4a2fc" \
+  "https://repo1.maven.org/maven2/org/junit/platform/junit-platform-console-standalone/${JUNIT_VERSION}/junit-platform-console-standalone-${JUNIT_VERSION}.jar" \
+  "JUnit platform console standalone ${JUNIT_VERSION} (EPL-2.0)"
+
 echo
-echo "Deployment: this jar is fetched at BUILD time and deployed as a static"
-echo "asset at the SITE ROOT, so CheerpJ can read it as /app/ecj.jar."
-echo "EPL-2.0 obligations: keep the licence notice, state that the file is"
-echo "unmodified ECJ, and link to ecj-${VERSION}-sources.jar at the same"
-echo "Maven coordinates. See docs/legal/THIRD-PARTY.md."
+echo "Deployment: these jars are fetched at BUILD time and deployed as static"
+echo "assets at the SITE ROOT, so CheerpJ can read them as /app/ecj.jar and"
+echo "/app/junit.jar. EPL-2.0 obligations: keep the licence notices, state that"
+echo "the files are unmodified, and link to the -sources.jar at the same Maven"
+echo "coordinates. See docs/legal/THIRD-PARTY.md."

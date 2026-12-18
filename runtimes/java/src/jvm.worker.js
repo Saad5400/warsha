@@ -165,6 +165,11 @@ for (const level of ['log', 'info', 'warn', 'error']) {
 
 let compilerJarPath = '/app/ecj.jar'
 let bootJarPath = DEFAULT_BOOT_JAR_PATH
+/* JUnit and Warsha's runner for it (both built by fetch-compiler.sh /
+ * build-bootstrap.sh). Handed to the Server as arguments; only a project that
+ * imports org.junit ever reads them (bootstrap/Build.java, Launcher.java). */
+let junitJarPath = '/app/junit.jar'
+let junitRunnerJarPath = '/app/warsha-junit.jar'
 let initStarted = false
 
 /** Resolves the pending Bridge.readLine(). */
@@ -313,6 +318,11 @@ async function Java_warsha_Bridge_debugPoll() {
   return control
 }
 
+/** A test class's result as JSON (warsha.junit.Runner), before the run's 'done'. */
+async function Java_warsha_Bridge_testReport(lib, json) {
+  post({ type: 'tests', json: String(json) })
+}
+
 async function Java_warsha_Bridge_writeInternal(lib, text) {
   post({ type: 'internal', level: 'log', text: String(text), noise: false })
 }
@@ -347,6 +357,8 @@ self.onmessage = (event) => {
       initStarted = true
       compilerJarPath = message.compilerJarPath || compilerJarPath
       bootJarPath = message.bootJarPath || bootJarPath
+      junitJarPath = message.junitJarPath || junitJarPath
+      junitRunnerJarPath = message.junitRunnerJarPath || junitRunnerJarPath
       boot(message.cdnBase || CDN_BASE).catch((error) => {
         post({ type: 'fatal', duringBoot: true, text: describe(error) })
       })
@@ -584,6 +596,7 @@ async function boot(cdnBase) {
       Java_warsha_Bridge_debugStop,
       Java_warsha_Bridge_debugReply,
       Java_warsha_Bridge_debugPoll,
+      Java_warsha_Bridge_testReport,
     },
   })
   const initMs = performance.now() - started
@@ -659,7 +672,7 @@ function startServer() {
   // from a previous attempt, or it would steal this attempt's report.
   for (const phase of Object.keys(phaseWaiters)) delete phaseWaiters[phase]
 
-  const settled = cheerpjRunMain('warsha.Server', bootJarPath + ':' + compilerJarPath).then(
+  const settled = cheerpjRunMain('warsha.Server', bootJarPath + ':' + compilerJarPath, junitJarPath, junitRunnerJarPath).then(
     (code) => (typeof code === 'number' ? code : 1),
     () => 1,
   )

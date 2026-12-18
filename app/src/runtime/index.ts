@@ -92,19 +92,29 @@ export function languageName(entryPath: string): string | null {
 
 
 const JAVA_MAIN = /public\s+static\s+void\s+main\s*\(/
+/** A JUnit test class: Run on it runs its tests (runtimes/java bootstrap/Launcher). */
+const JAVA_TEST = /@Test\b/
+const JAVA_JUNIT = /\borg\.junit\b/
 const CSHARP_MAIN = /\bstatic\s+(?:async\s+)?(?:void|int|Task(?:<\s*int\s*>)?)\s+Main\s*\(/
 const C_MAIN = /\b(?:int|void)\s+main\s*\(/
 
 /**
- * Entry-point candidates, best first — Java: file with a main method; Python:
+ * Entry-point candidates, best first — Java: file with a main method, then JUnit test classes; Python:
  * main.py/__main__.py else a top-level .py; C#: Main method or Program.cs else a
  * lone .cs; Web: index.html then other .html, else a lone .js/.css.
  */
 export function entryCandidates(files: SourceFile[]): string[] {
-  const java = files
+  const javaMain = files
     .filter((f) => f.path.endsWith('.java') && JAVA_MAIN.test(f.content))
     .map((f) => f.path)
     .sort(byDepthThenName)
+  // Test classes after every main: a project's default Run stays its program,
+  // and a test file runs its tests when it is the one open.
+  const javaTests = files
+    .filter((f) => f.path.endsWith('.java') && !JAVA_MAIN.test(f.content) && JAVA_TEST.test(f.content) && JAVA_JUNIT.test(f.content))
+    .map((f) => f.path)
+    .sort(byDepthThenName)
+  const java = [...javaMain, ...javaTests]
 
   const py = files.filter((f) => f.path.endsWith('.py')).map((f) => f.path)
   const pyNamed = py.filter((p) => baseName(p) === 'main.py' || baseName(p) === '__main__.py').sort(byDepthThenName)

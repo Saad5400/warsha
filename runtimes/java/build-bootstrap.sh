@@ -70,6 +70,27 @@ echo "==> jar"
 "$JAR" --create --file "$DEST" -C "$OUT" .
 
 echo "wrote : $DEST ($(wc -c < "$DEST") bytes)"
+
+# warsha-junit.jar: the test runner (src/junit), compiled against JUnit, which
+# fetch-compiler.sh puts beside ecj.jar. A separate jar because it must load in
+# the SAME class loader as JUnit and the student's tests, never in the boot
+# jar's (bootstrap/Launcher.java explains).
+JUNIT=""
+for candidate in "$(dirname "$DEST")/junit.jar" "$here/junit.jar"; do
+  if [ -f "$candidate" ]; then JUNIT="$candidate"; break; fi
+done
+if [ -z "$JUNIT" ]; then
+  echo "junit.jar missing -- run ./fetch-compiler.sh ${1:-} first (the test runner compiles against JUnit)" >&2
+  exit 1
+fi
+JUNIT_DEST="$(dirname "$DEST")/warsha-junit.jar"
+JOUT="$OUT/junit"
+mkdir -p "$JOUT"
+echo "==> javac --release 17 -Werror  (src/junit, -cp $JUNIT)"
+"$JAVAC" --release 17 -encoding UTF-8 -Xlint:all -Werror \
+  -cp "$JUNIT" -d "$JOUT" "$here"/src/junit/*.java
+"$JAR" --create --file "$JUNIT_DEST" -C "$JOUT" .
+echo "wrote : $JUNIT_DEST ($(wc -c < "$JUNIT_DEST") bytes)"
 echo
 echo "Deployment: static asset at the SITE ROOT, so CheerpJ reads it as"
 echo "/app/warsha-boot.jar. Apache-2.0, same as the rest of Warsha -- unlike"

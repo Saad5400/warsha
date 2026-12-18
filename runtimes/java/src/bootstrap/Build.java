@@ -130,6 +130,20 @@ public class Build {
         }
     }
 
+    /**
+     * Where CheerpJ reads JUnit (junit-platform-console-standalone) and Warsha's
+     * test runner for it, from Server's arguments; null when not deployed. Only a
+     * project that mentions org.junit ever touches either -- see compile() and
+     * Launcher.
+     */
+    static String junitJar = null;
+    static String junitRunnerJar = null;
+
+    /** Written by this class when it compiled against JUnit; Launcher then runs tests. */
+    static File junitMarkerFile(String runId) {
+        return new File(runDir(runId), "junit.txt");
+    }
+
     /** Key + directory of the last successful compile. */
     private static String lastGoodKey = null;
     private static String lastGoodRunId = null;
@@ -279,6 +293,7 @@ public class Build {
 
         List<String[]> manifest = readManifest(runId);
         List<String> sourcePaths = new ArrayList<String>();
+        boolean usesJUnit = false;
         StringBuilder sourceIndex = new StringBuilder();
         String entrySource = null;
 
@@ -295,6 +310,7 @@ public class Build {
             }
             writeAll(target, content);
             sourcePaths.add(target.getPath());
+            if (content.contains("org.junit")) usesJUnit = true;
             indexTypes(sourceIndex, relativePath, content);
 
             if (relativePath.equals(entryPath)) entrySource = content;
@@ -304,7 +320,12 @@ public class Build {
         writeAll(mainClassFile(runId), mainClassOf(entryPath, entrySource));
         writeAll(sourceIndexFile(runId), sourceIndex.toString());
 
-        return compile(sourcePaths, out) ? 0 : 1;
+        // JUnit on the compile classpath only for a project that uses it: ECJ
+        // indexes every classpath jar, and 2.8 MB of JUnit read over HTTP Range
+        // would cost every other compile for nothing.
+        String classpath = usesJUnit && junitJar != null ? junitJar : null;
+        if (classpath != null) writeAll(junitMarkerFile(runId), classpath);
+        return compile(sourcePaths, out, classpath) ? 0 : 1;
     }
 
     /**
@@ -355,7 +376,7 @@ public class Build {
      * has to be scraped and de-noised. Here the diagnostics come back in a
      * writer we own, and CheerpJ's own console chatter stays where it is.
      */
-    private static boolean compile(List<String> sourcePaths, File out) {
+    private static boolean compile(List<String> sourcePaths, File out, String classpath) {
         // Must precede the first compile of the session: without it ECJ cannot
         // see the Java 17 platform classes at all. See Platform's header.
         String systemHome = Platform.prepare();
@@ -363,6 +384,10 @@ public class Build {
         List<String> argv = new ArrayList<String>(sourcePaths);
         argv.add("-d");
         argv.add(out.getPath());
+        if (classpath != null) {
+            argv.add("-cp");
+            argv.add(classpath);
+        }
         argv.add("--system");       // where ECJ looks for the platform classes
         argv.add(systemHome);
         argv.add("-17");            // CheerpJ's runtime is Java 17; see INTEGRATION.md

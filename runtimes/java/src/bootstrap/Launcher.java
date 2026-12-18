@@ -1,12 +1,15 @@
 package warsha;
 
 import java.io.BufferedReader;
+import java.io.File;
 import java.io.FileInputStream;
 import java.io.InputStreamReader;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.net.URL;
 import java.net.URLClassLoader;
+import java.util.function.Consumer;
+import java.util.function.Function;
 
 /**
  * Runs the student's main method and reports what happened.
@@ -54,10 +57,25 @@ public class Launcher {
         int status = 0;
         try {
             String mainClass = readMainClass(runId);
+            String[] junit = junitJars(runId);
             URLClassLoader loader = new URLClassLoader(
-                    new URL[] { Build.outDir(runId).toURI().toURL() },
+                    junit == null
+                            ? new URL[] { Build.outDir(runId).toURI().toURL() }
+                            : new URL[] {
+                                Build.outDir(runId).toURI().toURL(),
+                                new File(junit[0]).toURI().toURL(),
+                                new File(junit[1]).toURI().toURL() },
                     Launcher.class.getClassLoader());
-            Method main = Class.forName(mainClass, true, loader).getMethod("main", String[].class);
+            Class<?> entry = Class.forName(mainClass, true, loader);
+            Method main;
+            try {
+                main = entry.getMethod("main", String[].class);
+            } catch (NoSuchMethodException e) {
+                // No main, in a project compiled against JUnit: a test class.
+                // Run it the way an IDE's Run does on a test file.
+                if (junit == null) throw e;
+                return runTests(entry, loader, traces);
+            }
             try {
                 main.invoke(null, (Object) new String[0]);
             } catch (InvocationTargetException e) {
@@ -80,6 +98,53 @@ public class Launcher {
         System.out.flush();
         System.err.flush();
         return status;
+    }
+
+    /**
+     * The JUnit jar and Warsha's runner jar when this run was compiled against
+     * JUnit (Build's marker), else null. Both join the run's class loader, so
+     * the student's test classes, JUnit and the runner all see one another;
+     * nothing of JUnit is on the Server's own classpath, which every other run
+     * would otherwise pay to search.
+     */
+    private static String[] junitJars(String runId) {
+        if (Build.junitJar == null || Build.junitRunnerJar == null) return null;
+        if (!Build.junitMarkerFile(runId).isFile()) return null;
+        return new String[] { Build.junitJar, Build.junitRunnerJar };
+    }
+
+    /**
+     * Runs a test class through warsha.junit.Runner (warsha-junit.jar), which
+     * prints the report and returns the failure count. Exit status 1 when any
+     * test failed, like a build tool's test task. JUnit looks things up through
+     * the thread's context class loader, so it is the run's loader for the
+     * duration.
+     */
+    private static int runTests(Class<?> testClass, ClassLoader loader, final Traces traces) throws Exception {
+        Thread thread = Thread.currentThread();
+        ClassLoader previous = thread.getContextClassLoader();
+        thread.setContextClassLoader(loader);
+        try {
+            Method run = Class.forName("warsha.junit.Runner", true, loader)
+                    .getMethod("run", Class.class, Function.class, Consumer.class);
+            Function<Throwable, String> describe = new Function<Throwable, String>() {
+                @Override
+                public String apply(Throwable t) {
+                    return traces.testFailure(t);
+                }
+            };
+            Consumer<String> report = new Consumer<String>() {
+                @Override
+                public void accept(String json) {
+                    Bridge.testReport(json);
+                }
+            };
+            Object failed = run.invoke(null, testClass, describe, report);
+            System.out.flush();
+            return failed instanceof Integer && ((Integer) failed).intValue() == 0 ? 0 : 1;
+        } finally {
+            thread.setContextClassLoader(previous);
+        }
     }
 
     /**
