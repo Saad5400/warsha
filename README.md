@@ -193,6 +193,16 @@ boot the real engines against a served production build and assert what a studen
 actually see, rather than what type-checks. See [`tools/qa/README.md`](tools/qa/README.md);
 everything in it is configurable by environment variable and defaults to `127.0.0.1`.
 
+### Running code in Warsha from a shell or an agent
+
+[`tools/cli/`](tools/cli/) is `warsha`, a CLI and an MCP server that run code in the real
+IDE, headless: `warsha run <dir>` prints the console transcript, exit code and timing;
+`warsha test <dir>` runs JUnit test classes; `warsha shot <dir>` saves a picture of the IDE.
+The first call starts a local daemon that serves a production build of this checkout (built
+once per commit) to one headless Chromium and keeps its Warsha tabs and their JVMs warm, so
+later calls take about a second. It drives Warsha only through video mode (`?video=1`), so
+nothing changes for students. See [`tools/cli/README.md`](tools/cli/README.md).
+
 `app/dist` is the entire deployable artifact — put it on any static host (GitHub Pages,
 Netlify, an S3 bucket, a school's own web server). One hosting note: the WebAssembly
 runtimes need cross-origin isolation, which normally means setting COOP/COEP response
@@ -219,6 +229,7 @@ runtimes/csharp/  CSharpRuntime — .NET 9 + Roslyn, its own harness and build
 runtimes/clang/   ClangRuntime — clang 16 compiling to WebAssembly, its own harness and build
 content/          exercises, templates, and the teacher guide
 tools/qa/         Chrome-driven browser verification suites
+tools/cli/        `warsha` CLI + MCP server: run, test and screenshot code in a warm headless Warsha
 docs/design/      design spec, tokens, review checklist
 docs/engineering/ the runtime spikes that decided the architecture
 docs/legal/       licensing and privacy
