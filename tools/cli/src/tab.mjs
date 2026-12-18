@@ -75,6 +75,9 @@ export async function pressStop(page) {
  */
 export async function runLoaded(page, o) {
   let done = false
+  // The watcher's nap ends the moment the run does, so a finished run is not held up to a whole poll interval.
+  let wake = /** @type {(v?: unknown) => void} */ (() => {})
+  const nap = (/** @type {number} */ ms) => new Promise((r) => { wake = r; setTimeout(r, ms) })
   /** @type {null | 'timeout' | 'stdin'} */
   let stopped = null
   const t0 = Date.now()
@@ -89,7 +92,7 @@ export async function runLoaded(page, o) {
     /** @type {number | null} */
     let waitingSince = null
     while (!done) {
-      await sleep(200)
+      await nap(200)
       if (done) return
       const { state, preparing } = await runState(page)
       const now = Date.now()
@@ -109,6 +112,7 @@ export async function runLoaded(page, o) {
     return { status: String(r.status), exitCode: r.exitCode ?? null, durationMs: r.durationMs ?? null, text: String(r.text ?? ''), tests: r.tests ?? null, stopped }
   } finally {
     done = true
+    wake()
     await watch
   }
 }
