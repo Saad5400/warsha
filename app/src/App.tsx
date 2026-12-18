@@ -24,7 +24,7 @@ import { type Template } from './templates'
 import { exportZip, importFiles, ZipImportError, type PickedFile } from './zip'
 import { buildShareUrl, clearShareHash, peekSharedFromUrl, type SharedProject } from './sharelink'
 import { useProject } from './hooks/useProject'
-import { useRunner } from './hooks/useRunner'
+import { useRunner, type RunnerState } from './hooks/useRunner'
 import { useCollab, useCloudSync, materializeCloudDoc, CollabControl, peekRoomFromUrl, type Peer, type CollabBinding } from './collab'
 import { createApi, type DocListEntry, type DocRole } from './collab/api'
 import { authState, currentToken, ensureDeviceToken, useAuth, clearSession, setUser, setUsage } from './collab/auth'
@@ -141,6 +141,7 @@ import { DirectionProvider } from '@radix-ui/react-direction'
 import { LOCALES, LOCALE_NAMES, dirOf, locale, setLocale, useLocale, type Locale } from './i18n/locale'
 import { currentPrefix, currentRoute, navigate, routePath, type Route } from './router'
 import pkg from '../package.json'
+import { video, videoNoWarm, registerVideoShell } from './videoMode'
 
 /** Below this, the sidebar becomes a drawer and keyboard compaction applies —
  *  the only layout change at any screen size. */
@@ -362,7 +363,13 @@ function Ide({ report }: { report: CapabilityReport }) {
     setProjectSource(() => project.sourceFiles(), revision)
   }, [project, revision])
 
-  const runner = useRunner(project, buffer, entryPath)
+  const runnerLive = useRunner(project, buffer, entryPath)
+  // Video mode (?video=1, src/videoMode.ts) may show a set run state in the run bar, console and status bar
+  // instead of the live one, so a frame is a function of the video's time. Always null for students.
+  const [videoRunView, setVideoRunView] = useState<Partial<RunnerState> | null>(null)
+  const runner = video && videoRunView ? { ...runnerLive, ...videoRunView } : runnerLive
+  const runnerLiveRef = useRef(runnerLive)
+  runnerLiveRef.current = runnerLive
   // The debugger's state (src/debug/store.ts) — breakpoints are per project.
   const debug = useDebugState()
   useEffect(() => {
@@ -1007,6 +1014,9 @@ function Ide({ report }: { report: CapabilityReport }) {
   // prepare() boots the engine AND compiles the open project into the reuse cache, so the first Run of an
   // opened (or switched-to) project only launches; a Run pressed meanwhile outranks it (jvm.worker.js prebuild).
   useEffect(() => {
+    // First, before anything else in this effect (keep it first if the warm-up changes): a video's picture-taking
+    // tabs (?video=1&nowarm=1) never run anything, so a JVM per tab would only burn CPU. Students never have it.
+    if (videoNoWarm) return
     if (!hydrated || !entryPath || langForPath(entryPath) !== 'java') return
     const timer = window.setTimeout(() => {
       const runtime = runtimeFor(entryPath)
@@ -1725,6 +1735,34 @@ function Ide({ report }: { report: CapabilityReport }) {
     claimForBackup(meta.id)
     notify(done, 'success')
   }
+
+  /* Video mode's seams (src/videoMode.ts): import a project with its entry file open, the live runner, and the
+     run state to show. Registered only with ?video=1. */
+  const videoImport = useRef<(name: string, files: File[], entry: string) => Promise<void>>(async () => {})
+  videoImport.current = async (name, files, entry) => {
+    const result = await importFiles(files.map((file) => ({ path: file.name, file })))
+    if (result.skipped.length) throw new Error(`warshaVideo.load: left out ${result.skipped.map((s) => `${s.path} (${s.reason})`).join(', ')}`)
+    setView('editor')
+    await importAsNewProject(result.snapshot, entry, name)
+    setTabs([entry])
+    setActivePath(entry)
+  }
+  const entryPathRef = useRef(entryPath)
+  entryPathRef.current = entryPath
+  useEffect(() => {
+    if (!video || !hydrated) return
+    registerVideoShell({
+      importProject: (name, files, entry) => videoImport.current(name, files, entry),
+      entry: () => entryPathRef.current ?? null,
+      runner: () => runnerLiveRef.current,
+      buffer,
+      setView: setVideoRunView,
+      setConsoleOpen,
+      saveAll: () => project.saveAll(),
+    })
+    return () => registerVideoShell(null)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- registered once per hydrated app; the seams read refs
+  }, [hydrated])
 
   const exportProject = async () => {
     flushNotebooks()
