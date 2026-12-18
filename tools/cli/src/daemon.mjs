@@ -8,7 +8,7 @@
 import { randomBytes } from 'node:crypto'
 import { createServer } from 'node:http'
 import { mkdirSync, rmSync, writeFileSync, chmodSync, existsSync, readFileSync } from 'node:fs'
-import { ensureBuild } from './build.mjs'
+import { ensureBuild, killBuilds } from './build.mjs'
 import { files as stateFiles, findChrome, REPO_ROOT } from './paths.mjs'
 import { Pool } from './pool.mjs'
 import { createStaticServer } from './static.mjs'
@@ -174,6 +174,7 @@ export async function serve(opts) {
     } catch {
       // not ours
     }
+    killBuilds()
     await pool?.close().catch(() => {})
     for (const s of statics) s.close()
     control.close()

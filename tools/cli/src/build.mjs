@@ -59,7 +59,10 @@ export async function ensureBuild(o) {
   rmSync(tmp, { recursive: true, force: true })
   log(`building Warsha ${key} (npm run build in ${app}) …`)
   await new Promise((res, rej) => {
-    const p = spawn('npm', ['run', 'build', '--', '--outDir', tmp, '--emptyOutDir'], { cwd: app, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, NO_COLOR: '1', FORCE_COLOR: '0' } })
+    // Its own process group, so a daemon that stops mid-build takes npm, vite and the asset scripts with it (killBuilds).
+    const p = spawn('npm', ['run', 'build', '--', '--outDir', tmp, '--emptyOutDir'], { cwd: app, detached: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, NO_COLOR: '1', FORCE_COLOR: '0' } })
+    if (p.pid) building.add(p.pid)
+    p.on('close', () => p.pid && building.delete(p.pid))
     /** @type {string[]} */
     const tail = []
     const keep = (/** @type {Buffer} */ b) => {
@@ -78,6 +81,21 @@ export async function ensureBuild(o) {
   const ms = Date.now() - t0
   log(`built ${key} in ${(ms / 1000).toFixed(1)} s`)
   return { dir, key, built: true, ms }
+}
+
+/** Process groups of builds under way. */
+const building = new Set()
+
+/** Stops every build under way (the whole process group of each): a daemon that stops never leaves one running. */
+export function killBuilds() {
+  for (const pid of building) {
+    try {
+      process.kill(-pid, 'SIGTERM')
+    } catch {
+      // already gone
+    }
+  }
+  building.clear()
 }
 
 /** Deletes all but the newest KEEP_BUILDS builds (and any half-made one). @param {string} buildsDir @param {string} keep */
