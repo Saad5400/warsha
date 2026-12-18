@@ -124,6 +124,8 @@ export interface VideoShown {
   /** The top row of the editor is cut (scrolled to part of a row). */
   cutTop: boolean
   visible: [number, number]
+  /** Figures the program drew (a plot in the console), the part of each inside the console: their colours are the program's. */
+  figures: VideoRect[]
 }
 
 let shell: VideoShell | null = null
@@ -425,6 +427,15 @@ const api = {
       lineHeight: view.defaultLineHeight,
       cutTop: isCutTop(view.scrollDOM.scrollTop, view.lineBlockAt(0).top, view.defaultLineHeight),
       visible: [view.state.doc.lineAt(top.from).number, view.state.doc.lineAt(bottom.from).number],
+      figures: (() => {
+        const o = consoleOutput(); if (!o) return []
+        const box = o.getBoundingClientRect()
+        return [...o.querySelectorAll('img')].map((im) => {
+          const r = im.getBoundingClientRect()
+          const x0 = Math.max(r.left, box.left), y0 = Math.max(r.top, box.top), x1 = Math.min(r.right, box.right), y1 = Math.min(r.bottom, box.bottom)
+          return x1 > x0 && y1 > y0 ? rect(new DOMRect(x0, y0, x1 - x0, y1 - y0)) : null
+        }).filter((r): r is VideoRect => r !== null)
+      })(),
     }
   },
 }
