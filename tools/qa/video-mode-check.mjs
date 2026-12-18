@@ -124,6 +124,13 @@ const LAB = `public class LabGroups {
   check('video: show() returns the boxes asked for', shown.ranges.m?.length === 1 && shown.outTexts.o?.length === 1 && shown.font > 10, JSON.stringify({ m: shown.ranges.m, o: shown.outTexts.o, font: shown.font }))
   check('video: the tab shows unsaved (doc differs from savedDoc)', await page.locator('.dot-dirty:visible').first().waitFor({ state: 'visible', timeout: 5000 }).then(() => true, () => false))
   check('video: no UI hidden (status bar and activity bar shown)', await page.locator('footer[aria-label="Status bar"]').isVisible() && await page.locator('nav, [role="toolbar"]').first().isVisible())
+  // A second load() is a project switch, which clears the console: the same show() must set it again.
+  await page.evaluate((c) => window.__warshaVideo.load([{ name: 'LabGroups.java', content: c }], { entry: 'LabGroups.java' }), LAB)
+  await page.evaluate((c) => window.__warshaVideo.show({
+    doc: c, savedDoc: c, caret: null, top: 0,
+    console: { segments: [{ kind: 'out', text: 'Whole students per group: 7' }], status: 'ok', exitCode: 0, durationMs: 200 },
+  }), LAB)
+  check('video: after another load(), the same show() sets the console again', /Whole students per group: 7/.test(await output(page)))
   await page.screenshot({ path: `${SHOTS}/video-show.png` })
   await page.close()
 }
