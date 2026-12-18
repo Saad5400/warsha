@@ -6,7 +6,7 @@
 import { EditorState } from '@codemirror/state'
 import { CompletionContext, type Completion } from '@codemirror/autocomplete'
 import { ensureSyntaxTree } from '@codemirror/language'
-import { java } from '@codemirror/lang-java'
+import { java } from '../../src/editor/javaLanguage.ts'
 import { python } from '@codemirror/lang-python'
 import { LanguageSupport, StreamLanguage } from '@codemirror/language'
 import { c as cMode, csharp as csharpMode } from '@codemirror/legacy-modes/mode/clike'

@@ -12,7 +12,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { EditorState } from '@codemirror/state'
-import { java } from '@codemirror/lang-java'
+import { java } from '../../src/editor/javaLanguage.ts'
 import { javaMain, offered, withProjectFiles } from './helpers.ts'
 import { memberAt } from '../../src/editor/members.ts'
 import { memberCard } from '../../src/editor/completions.ts'

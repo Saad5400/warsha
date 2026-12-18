@@ -1301,7 +1301,7 @@ export async function loadLanguage(lang: EditorLang): Promise<LanguageSupport> {
   let support: LanguageSupport
   switch (lang) {
     case 'java':
-      support = (await import('@codemirror/lang-java')).java()
+      support = (await import('./javaLanguage')).java()
       break
     case 'python':
       support = (await import('@codemirror/lang-python')).python()
