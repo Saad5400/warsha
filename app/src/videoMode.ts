@@ -258,6 +258,9 @@ let lastSaved: string | null = null
 const api = {
   async load(files: { name: string; content: string }[], opts: { name?: string; entry: string }) {
     const s = await until(() => shell, 60_000, 'the app to start')
+    // A project switch clears the console (App.tsx adoptProject/replaceProject): the next show() must set it again,
+    // even when its transcript equals the last one shown.
+    lastConsoleKey = ''
     await s.importProject(opts.name ?? opts.entry, files.map((f) => new File([f.content], f.name)), opts.entry)
     const want = files.find((f) => f.name === opts.entry)?.content
     await until(() => {
