@@ -1,0 +1,24 @@
+{
+  "name": "@warsha/cli",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "warsha: run, test and screenshot code in the real Warsha IDE from a shell or an MCP client, through a warm local daemon",
+  "bin": {
+    "warsha": "bin/warsha.mjs",
+    "warsha-mcp": "bin/warsha-mcp.mjs"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/server": "2.6.0",
+    "playwright-core": "1.62.1",
+    "zod": "^4.2.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.1",
+    "typescript": "^5.7.3"
+  }
+}
