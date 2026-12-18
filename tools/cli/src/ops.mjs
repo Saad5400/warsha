@@ -3,6 +3,7 @@
  * The four things the CLI and the MCP server both do — run, test, screenshot, status — from a project on
  * disk (paths) or given inline (files). Each is one daemon call; neither front end adds logic of its own.
  */
+import { readFileSync } from 'node:fs'
 import { basename } from 'node:path'
 import { alive } from './build.mjs'
 import { call, findDaemon, httpCall, readInfo } from './client.mjs'
@@ -94,13 +95,28 @@ export async function status() {
   return { running: true, ...(await httpCall(d, 'GET', '/status')) }
 }
 
+/**
+ * Whether `pid` is a warsha daemon: daemon.json outlives a daemon that was killed (earlyoom), and its pid
+ * may since belong to another program, which must never get the SIGTERM.
+ * @param {number} pid
+ */
+export function isDaemon(pid) {
+  try {
+    const argv = readFileSync(`/proc/${pid}/cmdline`, 'utf8').split('\0')
+    return argv.some((a) => /(^|\/)warsha(\.mjs)?$/.test(a)) && argv.includes('serve')
+  } catch {
+    // no /proc (not Linux): trust the pid as before
+    return process.platform !== 'linux'
+  }
+}
+
 /** Stops the daemon if it runs. @returns {Promise<{ stopped: boolean, pid?: number }>} */
 export async function stopDaemon() {
   const d = await findDaemon()
   if (!d) {
     // A daemon that no longer answers is stopped by its pid (never by name: other Chromes run here).
     const stale = readInfo()
-    if (stale && alive(stale.pid)) {
+    if (stale && alive(stale.pid) && isDaemon(stale.pid)) {
       process.kill(stale.pid, 'SIGTERM')
       return { stopped: true, pid: stale.pid }
     }
