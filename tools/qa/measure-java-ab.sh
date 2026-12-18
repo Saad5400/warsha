@@ -12,11 +12,12 @@
 #   git worktree add --detach ../warsha-base origin/main
 #   cd ../warsha-base/app && npm ci && npm run build && npx vite preview --port 8161 --strictPort --host 127.0.0.1
 #
-#   CHROME=/path/to/chrome tools/qa/measure-java-ab.sh 3 cold,idle,revisit,classes \
+#   CHROME=/path/to/chrome tools/qa/measure-java-ab.sh 3 cold,idle,revisit,ready,classes \
 #     base=http://127.0.0.1:8161/ new=http://127.0.0.1:8160/
 #
-# Args: ROUNDS SCENARIOS name=url [name=url ...]. IDLE_MS (default 15000) is
-# passed through. Raw output goes to stdout; the medians table comes last.
+# Args: ROUNDS SCENARIOS name=url [name=url ...]. IDLE_MS (default 15000) and
+# READY_MS (default 60000) are passed through. Per-run tables go to stdout; the
+# medians come last.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 rounds="$1"; scenarios="$2"; shift 2
@@ -27,8 +28,9 @@ for r in $(seq 1 "$rounds"); do
   for pair in "$@"; do
     name="${pair%%=*}"; url="${pair#*=}"
     echo "== $name round $r (load $(cut -d' ' -f1 /proc/loadavg 2>/dev/null || echo ?))"
-    WARSHA_URL="$url" SCENARIOS="$scenarios" MEASURE_JSON=1 \
-      node "$here/measure-java-latency.mjs" 2>&1 | tee /dev/stderr | sed -n "s/^{/$name\t{/p" >> "$raw" || true
+    out="$(WARSHA_URL="$url" SCENARIOS="$scenarios" MEASURE_JSON=1 node "$here/measure-java-latency.mjs" 2>&1 || true)"
+    printf '%s\n' "$out" | grep -v '^{'
+    printf '%s\n' "$out" | sed -n "s/^{/$name\t{/p" >> "$raw"
   done
 done
 

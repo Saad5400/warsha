@@ -9,7 +9,7 @@
  * and no template picker is involved. Each cold scenario uses a FRESH profile:
  * nothing in the HTTP cache, nothing in CheerpJ's IndexedDB.
  *
- * SCENARIOS=cold,idle,revisit,classes (the default) picks groups; ROUNDS repeats them.
+ * SCENARIOS=cold,idle,revisit,ready,classes (the default) picks groups; ROUNDS repeats them.
  *
  *   cold-immediate   fresh profile, page load, Run the moment the editor is up
  *   cold-after-Ns    fresh profile, page load, N s of "typing" (IDLE_MS), edit, Run
@@ -18,6 +18,9 @@
  *   (PRELOAD=dump    also prints cjGetRuntimeResources() for jvm.worker.js)
  *   revisit-*        same profile after one earlier visit (HTTP cache + IndexedDB warm):
  *                    a new project, Run at once / after N s of "typing"
+ *   ready-run        fresh profile, a 2-class project opened, READY_MS (60 s) of
+ *                    idle so all background work is done, then Run unchanged
+ *   ready-edit-run   the same page, Main.java edited, Run
  *   classes-1/2/3    warm JVM: a project of 1, 2 or 3 classes (one file each),
  *                    every file edited before the Run so nothing is reusable
  */
@@ -30,9 +33,10 @@ import { deflateRawSync } from 'node:zlib'
 const BASE = process.env.WARSHA_URL ?? 'http://127.0.0.1:8160/'
 const CHROME = process.env.CHROME ?? '/usr/bin/google-chrome'
 const IDLE_MS = Number(process.env.IDLE_MS ?? 15000)
+const READY_MS = Number(process.env.READY_MS ?? 60000)
 const ROUNDS = Number(process.env.ROUNDS ?? 1)
 const QUERY = process.env.QUERY ?? '' // e.g. "?video=1" -- appended to the page URL
-const SCENARIOS = new Set((process.env.SCENARIOS ?? 'cold,idle,revisit,classes').split(','))
+const SCENARIOS = new Set((process.env.SCENARIOS ?? 'cold,idle,revisit,ready,classes').split(','))
 
 function shareUrl(name, entry, files) {
   const payload = { v: 1, n: name, e: entry, f: files, d: [] }
@@ -199,6 +203,21 @@ for (let round = 0; round < ROUNDS; round++) {
       await s.page.waitForTimeout(IDLE_MS)
       await setEditorText(s.page, project(1, 't')[0][1])
       add(`revisit-after-${IDLE_MS / 1000}s`, await timedRun(s.page, 'OUT-t'))
+    } finally {
+      await s.close().catch(() => {})
+    }
+  })
+  // --- ready: open a project and let everything in the background finish
+  // (READY_MS), then Run it unchanged, then edit and Run. What a video driver
+  // that waits for the engine sees; insensitive to how fast the box boots. ---
+  if (SCENARIOS.has('ready')) await guarded('ready', async () => {
+    const s = await freshPage()
+    try {
+      await load(s.page, shareUrl('lat-ready', 'Main.java', project(2, 'g')))
+      await s.page.waitForTimeout(READY_MS)
+      add('ready-run', await timedRun(s.page, 'OUT-g'))
+      await setEditorText(s.page, project(2, 'h')[0][1])
+      add('ready-edit-run', await timedRun(s.page, 'OUT-h'))
     } finally {
       await s.close().catch(() => {})
     }

@@ -10,7 +10,8 @@
  * failure exits 1, a clean pass exits 0; a project mixing Main.java and a test
  * runs main by default; a plain project without JUnit still runs (no JUnit on
  * its classpath). JUNIT_DIR=<dir of *Test.java> also runs every test file found
- * there (e.g. the lab 6 answers) and prints its report. */
+ * there (e.g. the lab 6 answers) and prints its report; JUNIT_ONLY=1 runs just
+ * those, skipping the built-in checks. */
 import { chromium } from 'playwright-core'
 import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -93,9 +94,11 @@ async function run() {
   return { text: await output(), label, ms }
 }
 
+let r
+if (!process.env.JUNIT_ONLY) {
 // 1. A passing test class, alone in its project.
 await open(shareUrl('junit-pass', 'CalculatorTest.java', [['CalculatorTest.java', CALC]]), 'CalculatorTest')
-let r = await run()
+r = await run()
 console.log(r.text.replace(/^/gm, '    | '))
 check('a test class with no main is the Run target', /CalculatorTest\.java/.test(r.label ?? ''), r.label)
 check('report names the class', /^CalculatorTest$/m.test(r.text))
@@ -128,6 +131,7 @@ check('a project with Main.java and a test runs main by default', /MAIN-RAN 5/.t
 await open(shareUrl('plain', 'Main.java', [['Main.java', 'public class Main { public static void main(String[] a) { System.out.println("PLAIN-OK"); } }']]), 'PLAIN-OK')
 r = await run()
 check('a project without JUnit still runs', /PLAIN-OK/.test(r.text) && /exit code 0/.test(r.text))
+}
 
 // 5. Optional: every *Test.java under JUNIT_DIR, each as its own project.
 if (process.env.JUNIT_DIR) {
