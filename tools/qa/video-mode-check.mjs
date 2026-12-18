@@ -110,6 +110,7 @@ const LAB = `public class LabGroups {
   await page.waitForFunction(() => window.__warshaVideo && self.crossOriginIsolated, null, { timeout: 90000 })
   check('video: window.__warshaVideo and html[data-video]', await page.evaluate(() => document.documentElement.hasAttribute('data-video')))
   await page.evaluate((c) => window.__warshaVideo.load([{ name: 'LabGroups.java', content: c }], { entry: 'LabGroups.java' }), LAB)
+  check('video: load() leaves no notice on screen (the import toast is closed)', await page.evaluate(() => !document.querySelector('[role="status"] > [data-kind]')))
   const res = await page.evaluate(() => window.__warshaVideo.run())
   check('video: run() is a real run', res.status === 'ok' && res.exitCode === 0 && /Exact average: 7\.25/.test(res.text), `${res.status} exit ${res.exitCode} in ${res.wallMs} ms`)
   check('video: run() reports tests (null outside a test class)', 'tests' in res && (res.tests === null || typeof res.tests === 'object'))
