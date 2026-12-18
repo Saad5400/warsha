@@ -92,8 +92,8 @@ export function languageName(entryPath: string): string | null {
 
 
 const JAVA_MAIN = /public\s+static\s+void\s+main\s*\(/
-/** A JUnit test class: Run on it runs its tests (runtimes/java bootstrap/Launcher). */
-const JAVA_TEST = /@Test\b/
+/** A JUnit test class: Run on it runs its tests (runtimes/java bootstrap/Launcher). Any Jupiter test kind counts, not only @Test. */
+const JAVA_TEST = /@(?:Test|ParameterizedTest|RepeatedTest|TestFactory)\b/
 const JAVA_JUNIT = /\borg\.junit\b/
 const CSHARP_MAIN = /\bstatic\s+(?:async\s+)?(?:void|int|Task(?:<\s*int\s*>)?)\s+Main\s*\(/
 const C_MAIN = /\b(?:int|void)\s+main\s*\(/

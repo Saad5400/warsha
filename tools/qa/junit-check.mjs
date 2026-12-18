@@ -127,6 +127,23 @@ await open(shareUrl('junit-mixed', null, [['Main.java', MAIN], ['CalculatorTest.
 r = await run()
 check('a project with Main.java and a test runs main by default', /MAIN-RAN 5/.test(r.text) && !/Tests passed/.test(r.text), r.label)
 
+// 3b. A class whose only tests are @ParameterizedTest is still a test class.
+// (@CsvSource, not @ValueSource: under CheerpJ a @ValueSource test fails with a
+// bare ClassCastException inside JUnit; see runtimes/java/INTEGRATION.md.)
+const PARAM = `import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import static org.junit.jupiter.api.Assertions.*;
+
+public class SumTest {
+    @ParameterizedTest
+    @CsvSource({"1, 2, 3", "2, 2, 4", "5, -5, 0"})
+    void adds(int a, int b, int sum) { assertEquals(sum, a + b); }
+}
+`
+await open(shareUrl('junit-param', 'SumTest.java', [['SumTest.java', PARAM]]), 'SumTest')
+r = await run()
+check('a @ParameterizedTest-only class is a Run target and runs each case', /SumTest\.java/.test(r.label ?? '') && /Tests passed: 3 of 3 tests/.test(r.text), r.label + ' :: ' + r.text.slice(-200))
+
 // 4. No JUnit at all: unaffected.
 await open(shareUrl('plain', 'Main.java', [['Main.java', 'public class Main { public static void main(String[] a) { System.out.println("PLAIN-OK"); } }']]), 'PLAIN-OK')
 r = await run()

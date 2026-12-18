@@ -74,7 +74,7 @@ when the worker is replaced (Stop, `System.exit`, a crash). Nothing calls it
 in the student app; it is for a caller that wants a fast first compile and
 can wait for one -- a scripted video waits here before it starts recording.
 
-**JUnit 5.** A class with `@Test` methods, an `org.junit` import and no `main`
+**JUnit 5.** A class with `@Test` (or `@ParameterizedTest`, `@RepeatedTest`, `@TestFactory`) methods, an `org.junit` import and no `main`
 is now a Run target (`entryCandidates`, after every main class, so a project's
 default Run is still its program). Running it runs its tests:
 
@@ -108,6 +108,11 @@ default Run is still its program). Running it runs its tests:
 - The same result as data: `JavaRuntime.lastTests`
   (`{class, passed, failed, skipped, ms, tests:[{name, status, ms, message?}]}`),
   set before the run's `onExit`.
+- Known CheerpJ gap: a `@ParameterizedTest` fed by `@ValueSource` (`ints`,
+  `strings`, any type) fails as a whole with a bare `ClassCastException`,
+  thrown inside JUnit with no frames; the same class passes on a desktop JVM.
+  `@CsvSource`, `@MethodSource`, `@RepeatedTest` and `@TestFactory` all run.
+  Probed in Chrome on 2026-12-18; a CheerpJ upgrade is the fix, not Warsha.
 - Checked by `validate.sh` (`test/JUnitRunnerSelfTest`, desktop JVM) and
   `tools/qa/junit-check.mjs` (in the browser, including the lab answers via
   `JUNIT_DIR`).
