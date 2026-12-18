@@ -23,9 +23,10 @@ npm run offline
 npm run sw-range
 npm run timings      # progress-continuity + cold/warm Java numbers, not pass/fail
 
-# three suites aren't wired into package.json — invoke node directly
+# four suites aren't wired into package.json — invoke node directly
 node share-check.mjs           # 11 checks: share-as-link + share-as-PDF (same WARSHA_URL/WARSHA_SHOTS/CHROME env vars as above)
 node menus-check.mjs           # 38 checks: where every action lives (engine-free, ~15s — reads WARSHA_URL/CHROME)
+node video-mode-check.mjs      # 20 checks: ?video=1 (load/run/show, nowarm) and a student tab without it untouched (reads WARSHA_URL/CHROME)
 CHROME=/usr/bin/google-chrome node measure-java-startup.mjs   # cold Run + reload->Run cache timings, not pass/fail (reads APP_URL, not WARSHA_URL)
 node junit-check.mjs           # JUnit 5 test classes: IDE-style report, pass/fail/assertThrows, exit codes (JUNIT_DIR=<dir> also runs every *Test.java there; JUNIT_ONLY=1 runs just those)
 node measure-java-latency.mjs  # Run -> first output per scenario (cold, after idle, revisit, ready, 1/2/3 classes), not pass/fail
