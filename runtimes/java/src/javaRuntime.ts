@@ -30,6 +30,8 @@ type FromWorker =
   | { type: 'fatal'; text: string; duringBoot?: boolean }
   | { type: 'internal'; level: string; text: string; noise: boolean }
   | { type: 'repaired'; text: string }
+  | { type: 'warm' }
+  | { type: 'tests'; json: string }
 
 export interface JavaRuntimeOptions {
   /**
@@ -53,6 +55,10 @@ export interface JavaRuntimeOptions {
    * root. Built by runtimes/java/build-bootstrap.sh.
    */
   bootJarPath?: string
+  /** Where CheerpJ can read JUnit (junit-platform-console-standalone). Same rules as `compilerJarPath`. */
+  junitJarPath?: string
+  /** Where CheerpJ can read warsha-junit.jar, Warsha's test runner. Same rules as `compilerJarPath`. */
+  junitRunnerJarPath?: string
   /** CheerpJ loader directory. Pinned to 4.3; overriding it is untested. */
   cdnBase?: string
   /**
@@ -70,6 +76,22 @@ export interface JavaRuntimeOptions {
    * reporting; never contains the student's code, input or output.
    */
   onIncident?(incident: { kind: 'crash' | 'repaired'; message: string; source?: string; phase: string; recovered: boolean }): void
+}
+
+/**
+ * What a run of a JUnit test class found (bootstrap/Launcher + junit/Runner).
+ * The console shows the same thing as text; this is for a caller that wants it
+ * as data -- `JavaRuntime.lastTests` after the run ends.
+ */
+export interface JavaTestReport {
+  /** Binary name of the test class, e.g. "CalculatorTest". */
+  class: string
+  passed: number
+  failed: number
+  skipped: number
+  /** Wall time of the whole test run inside the JVM. */
+  ms: number
+  tests: { name: string; status: 'passed' | 'failed' | 'skipped'; ms: number; message?: string }[]
 }
 
 /** A running Java program. Extends the contract with writeEof(). */
@@ -139,6 +161,8 @@ export class JavaRuntime implements Runtime {
   private readonly workerUrl: string
   private readonly compilerJarPath: string
   private readonly bootJarPath: string
+  private readonly junitJarPath: string
+  private readonly junitRunnerJarPath: string
   private readonly cdnBase: string | undefined
   private readonly onInternalLog: JavaRuntimeOptions['onInternalLog']
   private readonly onIncident: JavaRuntimeOptions['onIncident']
@@ -170,13 +194,28 @@ export class JavaRuntime implements Runtime {
 
   /** Timings of the most recent run, for diagnostics and the harness. */
   lastRun: { compileMs: number; runMs: number } | null = null
+  /** The most recent run's test result, when it ran a JUnit test class; null otherwise. */
+  lastTests: JavaTestReport | null = null
   /** Timings of the most recent engine boot. */
   lastBoot: { initMs: number; warmMs: number } | null = null
+
+  /**
+   * The compiler in the current JVM has compiled something, so a Run's compile
+   * costs a fraction of a second rather than the ~12 s first-compile bill. Reset
+   * whenever the JVM is replaced (Stop, a System.exit, a crash).
+   */
+  get isWarm(): boolean {
+    return this.compilerWarm
+  }
+  private compilerWarm = false
+  private warmWaiters: (() => void)[] = []
 
   constructor(options: JavaRuntimeOptions = {}) {
     this.workerUrl = String(options.workerUrl ?? DEFAULT_WORKER_URL)
     this.compilerJarPath = options.compilerJarPath ?? '/app/ecj.jar'
     this.bootJarPath = options.bootJarPath ?? '/app/warsha-boot.jar'
+    this.junitJarPath = options.junitJarPath ?? '/app/junit.jar'
+    this.junitRunnerJarPath = options.junitRunnerJarPath ?? '/app/warsha-junit.jar'
     this.cdnBase = options.cdnBase
     this.onInternalLog = options.onInternalLog
     this.onIncident = options.onIncident
@@ -212,6 +251,49 @@ export class JavaRuntime implements Runtime {
     } finally {
       this.progressListeners.delete(onProgress)
     }
+  }
+
+  /**
+   * Boots the engine if needed and resolves once its compiler is warm (see
+   * isWarm), starting the background warm-up NOW instead of after its usual
+   * idle delay. For a caller that is about to need a fast compile and can wait
+   * for it -- a scripted video waits here before it starts recording. Rejects
+   * if the engine fails to boot.
+   */
+  async whenWarm(onProgress: (p: ProgressReport) => void = () => {}): Promise<void> {
+    await this.load(onProgress)
+    if (this.compilerWarm) return
+    const warmed = new Promise<void>((resolve) => this.warmWaiters.push(resolve))
+    this.worker?.postMessage({ type: 'warm-now' })
+    await warmed
+  }
+
+  /**
+   * Compiles the project ahead of the Run, in the background, so that Run finds
+   * it already built and only has to launch it (see prebuild in jvm.worker.js).
+   * Best effort and silent: errors are not reported (the Run reports its own),
+   * and a Run always outranks it. Boots the engine if it is not up yet. A newer
+   * call replaces a queued older one.
+   */
+  prepare(files: SourceFile[], entryPath: string): void {
+    void (async () => {
+      let entry: string
+      let payload: SourceFile[]
+      try {
+        entry = normalizePath(entryPath)
+        payload = files.map((file) => ({ path: normalizePath(file.path), content: file.content }))
+      } catch {
+        return
+      }
+      if (!entry.endsWith('.java') || !payload.some((file) => file.path === entry)) return
+      await this.load(() => {})
+      this.scope ??= await tabScope()
+      // A program running (or starting) owns the JVM; its own compile is what counts.
+      if (this.starting || (this.active && !this.active.ended)) return
+      this.worker?.postMessage({ type: 'prebuild', runId: this.nextRunId(), files: payload, entryPath: entry })
+    })().catch(() => {
+      // A boot failure surfaces on the Run that needs the engine.
+    })
   }
 
   async run(files: SourceFile[], entryPath: string, io: RunIO, opts?: RunOptions): Promise<RunSession> {
@@ -266,6 +348,7 @@ export class JavaRuntime implements Runtime {
     const active: Active = { io, runId, ended: false, awaitingStdin: false, debug }
     this.active = active
     this.lastRun = null
+    this.lastTests = null
 
     // The compile happens INSIDE the run, and on a JVM that has not compiled
     // yet it is the longest phase there is (~12s of ECJ class loading; see
@@ -453,6 +536,9 @@ export class JavaRuntime implements Runtime {
   private spawn(): Promise<void> {
     this.lastProgress = null
     this.tainted = false
+    // A new JVM starts with a cold compiler. Anyone waiting in whenWarm() keeps
+    // waiting: the new worker's warm-up (or first compile) will settle them.
+    this.compilerWarm = false
 
     // CLASSIC worker: no { type: 'module' }. CheerpJ's loader.js only exposes
     // cheerpjInit under sloppy-mode classic-script hoisting; as a module worker
@@ -477,6 +563,8 @@ export class JavaRuntime implements Runtime {
       type: 'init',
       compilerJarPath: this.compilerJarPath,
       bootJarPath: this.bootJarPath,
+      junitJarPath: this.junitJarPath,
+      junitRunnerJarPath: this.junitRunnerJarPath,
       cdnBase: this.cdnBase,
     })
     return promise
@@ -592,6 +680,19 @@ export class JavaRuntime implements Runtime {
 
       case 'internal':
         this.onInternalLog?.({ level: message.level, text: message.text, noise: message.noise })
+        return
+
+      case 'tests':
+        try {
+          this.lastTests = JSON.parse(message.json) as JavaTestReport
+        } catch {
+          this.lastTests = null
+        }
+        return
+
+      case 'warm':
+        this.compilerWarm = true
+        for (const resolve of this.warmWaiters.splice(0)) resolve()
         return
     }
   }

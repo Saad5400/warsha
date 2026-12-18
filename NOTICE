@@ -29,6 +29,14 @@ Eclipse Compiler for Java (ECJ), org.eclipse.jdt:ecj — Eclipse Foundation
     the same version are available at the same Maven coordinates
     (ecj-3.46.0-sources.jar).
 
+JUnit 5, org.junit.platform:junit-platform-console-standalone — the JUnit team
+    Licensed under the Eclipse Public License 2.0 (EPL-2.0).
+    https://www.eclipse.org/legal/epl-2.0/
+    Version 1.11.4, unmodified, fetched from Maven Central at build time by
+    runtimes/java/fetch-compiler.sh and deployed as a static asset (junit.jar).
+    Sources for the same version are available at the same Maven coordinates
+    (junit-platform-console-standalone-1.11.4-sources.jar).
+
 Pyodide — https://pyodide.org/
     Licensed under the Mozilla Public License 2.0 (MPL-2.0).
     https://github.com/pyodide/pyodide/blob/main/LICENSE

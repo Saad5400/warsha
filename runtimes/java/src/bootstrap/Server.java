@@ -34,7 +34,15 @@ import java.util.Map;
  */
 public class Server {
 
+    /**
+     * args: [junit jar, junit runner jar], both CheerpJ paths (/app/...), both
+     * optional -- a deploy without them simply cannot run tests.
+     */
     public static void main(String[] args) {
+        if (args.length >= 2 && !args[0].isEmpty() && !args[1].isEmpty()) {
+            Build.junitJar = args[0];
+            Build.junitRunnerJar = args[1];
+        }
         // Force-load the whole bootstrap now. An incomplete or mismatched
         // warsha-boot.jar must fail HERE, where the worker reports a broken
         // engine, and not later inside a student's run.
@@ -80,12 +88,24 @@ public class Server {
         }
     }
 
-    /** "run\t&lt;runId&gt;\t&lt;entryPath&gt;" or "warm\t&lt;runId&gt;\t&lt;entryPath&gt;". */
+    /** "&lt;run|warm|prebuild&gt;\t&lt;runId&gt;\t&lt;entryPath&gt;". */
     private static void handle(String command) {
         String[] parts = command.split("\t", 3);
         String kind = parts[0];
         String runId = parts[1];
         String entryPath = parts[2];
+
+        if (kind.equals("prebuild")) {
+            // A compile ahead of the Run: the project the student has open,
+            // compiled into the reuse cache while they read or type, so that
+            // pressing Run finds it already built and only launches. Never
+            // launched here, and its diagnostics are dropped by the worker --
+            // the Run that follows reports its own, from its own compile or
+            // from this one's reuse.
+            Build.Result result = Build.buildOrReuse(runId, entryPath, true);
+            Bridge.phaseDone("prebuild", String.valueOf(result.code));
+            return;
+        }
 
         if (kind.equals("warm")) {
             // Compile-only, never cached for reuse and never launched: its one
@@ -184,6 +204,6 @@ public class Server {
     private static String kindOf(String command) {
         int tab = command.indexOf('\t');
         String kind = tab > 0 ? command.substring(0, tab) : command;
-        return kind.equals("warm") ? "warm" : "compile";
+        return kind.equals("warm") || kind.equals("prebuild") ? kind : "compile";
     }
 }

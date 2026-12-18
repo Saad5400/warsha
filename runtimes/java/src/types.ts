@@ -134,6 +134,7 @@ export interface Runtime {
   load(onProgress: (p: ProgressReport) => void): Promise<void>
   run(files: SourceFile[], entryPath: string, io: RunIO, opts?: RunOptions): Promise<RunSession>
   canDebug?(entryPath: string): boolean
+  prepare?(files: SourceFile[], entryPath: string): void
 }
 
 /** Files a run created, modified or removed — see `RunIO.onFilesChanged`. */

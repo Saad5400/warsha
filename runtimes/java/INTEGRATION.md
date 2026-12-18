@@ -7,6 +7,147 @@ the TypeScript source directly. Two assets are produced at build time and never
 committed: `ecj.jar` (fetched) and `warsha-boot.jar` (compiled — this one needs
 a JDK 17+ on the build machine, see §"2026-08-06: Java 17").
 
+## 2026-12-18: compile ahead of Run, a warm signal, preloading, JUnit 5
+
+Four changes, driven by Warsha becoming the editor inside scripted teaching
+videos (where every second of run latency is production time) but each one
+also a student-facing change, measured before it was kept.
+
+**1. `prepare(files, entry)` -- compile the open project before Run.** The
+app's pre-warm effect (`App.tsx`, 600 ms after a Java project opens or its
+entry changes) used to call `load()` and leave the ECJ warm-up to compile a
+throwaway class 1.2 s later. It now calls `prepare()`, which boots the engine
+and sends a `prebuild` command: `Build.buildOrReuse` on the student's own
+project, into the reuse cache, without launching it. Consequences:
+
+- The first Run of an opened project finds it already compiled and only
+  launches. The ~12 s first-compile bill is paid while the student reads,
+  and it warms exactly the platform classes their code touches, which the
+  generic `WARM_SOURCE` did not.
+- Unchanged sources (a reload) are a reuse hit in milliseconds and load no
+  compiler, exactly as before; the delayed `WARM_SOURCE` warm-up still
+  follows in that case, so the next edit has a warm ECJ.
+- A prebuild's diagnostics are dropped (`silentDiagnostics`): the student did
+  not ask for that compile, and a Run queued behind it must not print stale
+  errors. The Run reports its own compile, or reuses the prebuild's output.
+- A newer `prepare` replaces a queued one; a Run drops a queued one. One
+  already inside the JVM cannot be interrupted, so the Run waits for it --
+  and that wait is no longer silent (point 3).
+
+**2. No warm-up after a run that already compiled.** After a Run that
+cancelled the boot-time warm-up, `scheduleWarmUp(0)` used to fire the
+`WARM_SOURCE` compile anyway, so pressing Run again straight away queued
+behind ~1 s of throwaway work (measured: an unchanged second Run took
+1.13 s; now 0.09 s). `Build` now reports phase `ecj` whenever ECJ actually
+ran, the worker marks the compiler warm, and every warm-up path checks that
+first.
+
+*Tried and not kept:* counting the compiler warm only after **two** compiles
+(the second compile of a JVM is still JIT-cold -- §"Where the first compile
+actually goes" measured 1.9 s against 0.25 s for the third), so the warm-up
+would also follow a prebuild or a first Run, 1.2 s later. On the loaded box of
+2026-12-18 it did not measurably help edit-then-Run after a prebuild (medians
+1.26 s base vs 1.73 s, spreads 0.86-1.48 and 1.32-2.46 s, n = 3), and its
+delayed warm-up could queue a quick re-Run again. Worth re-measuring on an
+idle machine with `measure-java-ab.sh ... ready`.
+
+**3. A Run waiting on background work says so.** The warm-up and a prebuild
+both run inside `inBackground()`; a Run arriving meanwhile calls
+`promote()`, which starts the same gated "Compiling your code..." report
+(with download bytes) a real compile shows. Before this, a Run queued behind
+the warm-up sat on "Your program is running" with nothing changing.
+
+**4. `preloadResources`.** `PRELOAD_RESOURCES` in `jvm.worker.js` lists the
+byte ranges of CheerpJ's Java 17 runtime (~8.4 MB of `/lt/17/lib/modules`
+plus a few small files) that a boot, a first compile and a run read. Passed
+to `cheerpjInit`, CheerpJ requests them in parallel at init instead of one
+lazy ranged chunk at a time. It only matters when the HTTP cache is cold
+(a first visit); afterwards the preload is served from cache. Generated with
+`cjGetRuntimeResources()` (`PRELOAD=dump node tools/qa/measure-java-latency.mjs`);
+regenerate it whenever CheerpJ or `JAVA_VERSION` moves.
+
+**The warm signal.** `JavaRuntime.isWarm` is true once the compiler in the
+current JVM has compiled anything (warm-up, prebuild or a Run); the worker
+posts `{type:'warm'}` the first time. `await java.whenWarm()` boots if needed,
+skips the warm-up's idle delay (`warm-now`), and resolves when warm. It resets
+when the worker is replaced (Stop, `System.exit`, a crash). Nothing calls it
+in the student app; it is for a caller that wants a fast first compile and
+can wait for one -- a scripted video waits here before it starts recording.
+
+**JUnit 5.** A class with `@Test` (or `@ParameterizedTest`, `@RepeatedTest`, `@TestFactory`) methods, an `org.junit` import and no `main`
+is now a Run target (`entryCandidates`, after every main class, so a project's
+default Run is still its program). Running it runs its tests:
+
+- `fetch-compiler.sh` also fetches `junit.jar` (junit-platform-console-standalone
+  1.11.4, EPL-2.0, sha256-pinned; the version catodemy's video studio uses).
+  `build-bootstrap.sh` builds `warsha-junit.jar` from `src/junit/Runner.java`
+  against it. Both deploy at the site root beside `ecj.jar`.
+- `Build` puts JUnit on ECJ's classpath only when a source mentions
+  `org.junit`, and drops a `junit.txt` marker in the run directory. Every other
+  compile is untouched: ECJ indexes each classpath jar, and 2.8 MB read over
+  HTTP Range would tax every compile for nothing. The `-cp` is JUnit followed
+  by `java.class.path` (`Build.junitClasspath`), because an explicit `-cp`
+  replaces ECJ's default: with JUnit alone, a debug run's instrumented sources
+  could not see `warsha.Dbg`, failed to compile, and every debug run of a JUnit
+  project fell back to running without breakpoints (found in QA, 2026-12-18).
+- `Launcher` gives a marked run its usual per-run loader over `out/`, but
+  parented on ONE loader over `junit.jar` + `warsha-junit.jar` that the JVM
+  keeps (never the Server's own classpath, which every student class lookup
+  searches). A fresh JUnit loader per run made CheerpJ load and JIT JUnit's
+  several hundred classes every time: an unchanged second test run took
+  2.45 s, and 0.53 s once shared (one sample each, load ~40-45). The shared
+  loader holds nothing of the student's, so nothing leaks between runs. With no
+  `main`, `Launcher` calls `warsha.junit.Runner` with the thread context class
+  loader set to the per-run loader. The runner is its own jar because it must
+  share a loader with JUnit and see the student's tests; it depends
+  on nothing of Warsha's -- `Launcher` hands it `Traces.testFailure` (the
+  student's file names, JUnit's own frames dropped) and `Bridge.testReport`.
+- Engines are registered by hand, no ServiceLoader: Jupiter, or Vintage when
+  the class uses JUnit 4's `org.junit.Test`.
+- Output, like an IDE's runner: the class name, a `✔` line per passing test
+  (stdout) and a `✘` line plus the failure per failing one (stderr, so it is
+  red), then `Tests passed: 4 of 4 tests – 61 ms` or
+  `Tests failed: 1, passed: 3 of 4 tests – ...`. Exit code 0 when everything
+  passed, 1 otherwise. Test order is JUnit's default, as in the studio.
+- The same result as data: `JavaRuntime.lastTests`
+  (`{class, passed, failed, skipped, ms, tests:[{name, status, ms, message?}]}`),
+  set before the run's `onExit`.
+- Known CheerpJ gap: a `@ParameterizedTest` fed by `@ValueSource` (`ints`,
+  `strings`, any type) fails as a whole with a bare `ClassCastException`,
+  thrown inside JUnit with no frames; the same class passes on a desktop JVM.
+  `@CsvSource`, `@MethodSource`, `@RepeatedTest` and `@TestFactory` all run.
+  Probed in Chrome on 2026-12-18; a CheerpJ upgrade is the fix, not Warsha.
+- Checked by `validate.sh` (`test/JUnitRunnerSelfTest`, desktop JVM) and
+  `tools/qa/junit-check.mjs` (in the browser, including the lab answers via
+  `JUNIT_DIR`).
+
+**Measured** (`tools/qa/measure-java-latency.mjs`, Run click -> the program's
+first output line; Chrome 150 headless, `vite preview` on localhost, fresh
+profile per cold scenario). Read these as a lower bound on confidence, not as
+benchmarks. The box was shared with up to 14 parallel video renders the whole
+time (load average 30-70, at times ~1 GB RAM free, Chrome OOM-crashing in some
+rounds), so absolute seconds are inflated and only same-round comparisons mean
+anything. `measure-java-ab.sh` reproduces all of it on an idle machine.
+
+| Scenario | origin/main | this change | evidence |
+|---|---|---|---|
+| Second Run, nothing changed | 1.13 s (light load); 4.6-8.4 s, median 5.49 (heavy) | 0.09 s (light); median 0.24 (heavy) | 1 light + 3 heavy rounds; faster in every one |
+| Open a 2-class project, wait 60 s, Run it (`ready-run`) | median 2.30 s (1.20-2.39) | median 1.12 s (0.53-1.12) | 3 interleaved rounds, plus 1.60 vs 0.48 s in an earlier one |
+| Same page, edit, Run (`ready-edit-run`) | median 1.26 s | median 1.73 s | n = 3, spreads overlap; not significant |
+| Edit then Run, warm JVM (`edit-rerun`) | 0.24 s (light); median 0.86 (heavy) | 0.38 s (light); median 0.86 (heavy) | equal within noise |
+| Cold: fresh profile, Run the moment the editor is up | 23.6 s (light); median 55.0 (heavy) | median 55.7 (heavy) | equal: the ECJ load is CPU and still happens at Run time |
+| ... preload vs no preload, same build | -- | 56.4 / 34.6 / 55.7 s vs 67.2 / 71.3 / 57.1 s | 3 paired rounds; preload faster in each, by 1.5 to 37 s. Noisy, so kept as a small likely win, not a measured size |
+| JUnit: Run a 3-test class again, unchanged | -- (no JUnit) | 0.53 s (2.45 s before the shared JUnit loader) | 1 sample each |
+| JUnit: first test run in a fresh profile | -- | 40-70 s (heavy load) | includes JVM boot, ECJ and JUnit loading |
+| Compile 1 / 2 / 3 classes, warm JVM | 1.53 / 0.74 / 0.74 s (light) | 1.17 / 0.62 / 0.60 s (light) | 1 round each |
+
+Untouched and still the remaining lever: the first compile of a JVM is ~12 s+
+of CheerpJ loading ECJ's classes, and Stop (`worker.terminate()`) throws the
+warm ECJ away. A caller that can wait (the video driver) should `whenWarm()`
+once and then never reload the page or press Stop, and switch projects in-app;
+splitting compiler and runner into two workers (§"Java 17") would fix Stop
+for students too.
+
 ## 2026-08-06: Java 17
 
 Warsha ran on Java 8 until this date, because that is CheerpJ's default and

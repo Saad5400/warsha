@@ -16,9 +16,12 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 import java.io.InputStream;
 import java.io.IOException;
 import android.webkit.MimeTypeMap;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
 
 public class MainActivity extends BridgeActivity {
     @Override
@@ -54,6 +57,9 @@ public class MainActivity extends BridgeActivity {
     // Capacitor loads plugins before its first navigation, including on cold launch.
     @CapacitorPlugin(name = "RuntimeOrigin")
     public static class RuntimeOrigin extends Plugin {
+        private static final Set<String> RANGE_JARS = new HashSet<>(Arrays.asList(
+            "/ecj.jar", "/warsha-boot.jar", "/junit.jar", "/warsha-junit.jar"));
+
         @Override
         public void load() {
             // If listener registration failed, Capacitor installed an unrestricted
@@ -79,7 +85,9 @@ public class MainActivity extends BridgeActivity {
                     String range = request.getRequestHeaders().get("Range");
                     if (range == null) range = request.getRequestHeaders().get("range");
                     WebResourceResponse response;
-                    if (range != null && ("/ecj.jar".equals(path) || "/warsha-boot.jar".equals(path))) {
+                    // Every jar CheerpJ reads in byte ranges (runtimes/java: the compiler, the
+                    // bootstrap, and JUnit + its runner for a project with tests).
+                    if (range != null && RANGE_JARS.contains(path)) {
                         response = CompilerJar.readRange(getContext().getAssets(), path, range);
                     } else if (!"public".equals(bridge.getServerBasePath()) && isStoreAsset(path)) {
                         response = openStoreAsset(path);

@@ -196,6 +196,40 @@ final class Traces {
         return null;
     }
 
+    /**
+     * A failed test, the way an IDE's test runner shows it: the throwable's
+     * first line, then the frames in the student's code. JUnit's own frames
+     * (the assertion helpers above the test, the engine below it) are dropped
+     * like the reflection frames are for main(), so a failed assertEquals reads
+     * "at CalculatorTest.testDivide(CalculatorTest.java)" and nothing else.
+     * A cause chain is kept, as one "Caused by:" line each.
+     */
+    String testFailure(Throwable t) {
+        StringBuilder sb = new StringBuilder();
+        Map<Throwable, Boolean> seen = new IdentityHashMap<Throwable, Boolean>();
+        for (Throwable at = t; at != null && !seen.containsKey(at); at = at.getCause()) {
+            seen.put(at, Boolean.TRUE);
+            if (at != t) sb.append("Caused by: ");
+            sb.append(header(at)).append('\n');
+            List<StackTraceElement> kept = new ArrayList<StackTraceElement>();
+            for (StackTraceElement frame : at.getStackTrace()) {
+                String name = frame.getClassName();
+                // "Main$$Lambda$489": a lambda's hidden class, which java never prints.
+                if (!isTestInfrastructure(name) && !name.contains("$$Lambda")) kept.add(frame);
+            }
+            for (StackTraceElement frame : studentFrames(kept.toArray(new StackTraceElement[0]))) {
+                sb.append("\tat ").append(frameText(frame)).append('\n');
+            }
+        }
+        return sb.toString();
+    }
+
+    private static boolean isTestInfrastructure(String className) {
+        return className.startsWith("org.junit.")
+                || className.startsWith("org.opentest4j.")
+                || className.startsWith("org.apiguardian.");
+    }
+
     // --- frames --------------------------------------------------------------
 
     String frameText(StackTraceElement frame) {
