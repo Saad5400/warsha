@@ -24,13 +24,12 @@ import { EditorView } from '@codemirror/view'
 import type { ConsoleBuffer } from './console/buffer'
 import type { RunnerState, RunStatus } from './hooks/useRunner'
 import { runtimeFor } from './runtime'
+import { JavaRuntime, type JavaTestReport } from '../../runtimes/java/src'
 import {
-  canWarm,
   consoleScrollDelta,
   isCutTop,
   lineScrollY,
   replayConsole,
-  testsOf,
   transcriptLines,
   videoFlags,
   wholeRowScrollTop,
@@ -290,11 +289,11 @@ const api = {
       if (i >= 5) throw new Error('Warsha could not save the project before the run')
       await new Promise((res) => setTimeout(res, 500))
     }
-    // A JVM that compiles ahead (java-speed's JavaRuntime.whenWarm) is waited for, so the first run is a launch,
-    // not a cold compile; runtimes without it (Python, C, …, and Java before that work) are run as they are.
+    // Java: the JVM boots and compiles the project ahead (JavaRuntime.prepare, started by the pre-warm effect);
+    // waiting for it makes the first run a launch, as a student's is. Other runtimes are run as they are.
     const entry = s.entry()
     const rt = entry ? runtimeFor(entry) : null
-    if (canWarm(rt)) await rt.whenWarm()
+    if (rt instanceof JavaRuntime) await rt.whenWarm()
     const before = s.buffer.getSnapshot()
     void r.run()
     // Started = busy, or (a run so fast it already ended) a fresh transcript.
@@ -323,8 +322,8 @@ const api = {
       wallMs: Math.round(performance.now() - t0),
       text: s.buffer.toText(),
       lines: transcriptLines(snap.lines),
-      /** A JUnit test class's results (java-speed's JavaRuntime.lastTests), else null. */
-      tests: testsOf(rt),
+      /** A JUnit test class's results (JavaRuntime.lastTests), else null. */
+      tests: (rt instanceof JavaRuntime ? rt.lastTests : null) as JavaTestReport | null,
     }
   },
 

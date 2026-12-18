@@ -84,12 +84,3 @@ export function consoleScrollDelta(top: number, bottom: number, boxTop: number, 
   if (top < boxTop + pad) return top - (boxTop + pad)
   return 0
 }
-
-/** The runtime a video run may wait on / read tests from (java-speed's JavaRuntime has both; others have neither). */
-export interface WarmableRuntime {
-  whenWarm?: () => Promise<unknown>
-  lastTests?: unknown
-}
-export const canWarm = (rt: unknown): rt is Required<Pick<WarmableRuntime, 'whenWarm'>> =>
-  !!rt && typeof (rt as WarmableRuntime).whenWarm === 'function'
-export const testsOf = (rt: unknown): unknown => (rt && 'lastTests' in (rt as object) ? (rt as WarmableRuntime).lastTests ?? null : null)

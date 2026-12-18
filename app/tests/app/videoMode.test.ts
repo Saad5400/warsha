@@ -19,7 +19,7 @@ g.document = { visibilityState: 'visible' }
 
 const { ConsoleBuffer } = await import('../../src/console/buffer')
 const core = await import('../../src/videoModeCore')
-const { videoFlags, wholeRowScrollTop, isCutTop, lineScrollY, consoleScrollDelta, replayConsole, transcriptLines, canWarm, testsOf } = core
+const { videoFlags, wholeRowScrollTop, isCutTop, lineScrollY, consoleScrollDelta, replayConsole, transcriptLines } = core
 
 test('video mode is on only with ?video=1; nowarm only with it', () => {
   assert.deepEqual(videoFlags(''), { video: false, nowarm: false })
@@ -98,18 +98,4 @@ test('a transcript goes back into the console as it was, figures on their own ro
   replayConsole(shown, segments)
   assert.equal(shown.toText(), live.toText().replace(/\n$/, ''))
   assert.deepEqual(transcriptLines(shown.getSnapshot().lines).map((l) => l.map((g) => g.kind)), [['out'], ['image'], ['out'], ['out'], ['err']])
-})
-
-test('a runtime is waited for and read for tests only when it offers that (java-speed), by duck typing', async () => {
-  assert.equal(canWarm(null), false)
-  assert.equal(canWarm({ load: async () => {} }), false)
-  let warmed = 0
-  const java = { whenWarm: async () => void warmed++, lastTests: { class: 'CalculatorTest', passed: 4, failed: 0 } }
-  assert.equal(canWarm(java), true)
-  if (canWarm(java)) await java.whenWarm()
-  assert.equal(warmed, 1)
-  assert.deepEqual(testsOf(java), java.lastTests)
-  assert.equal(testsOf({}), null)
-  assert.equal(testsOf({ lastTests: undefined }), null)
-  assert.equal(testsOf(null), null)
 })
