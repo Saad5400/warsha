@@ -262,6 +262,8 @@ const api = {
       return v && (want === undefined || v.state.doc.toString() === want)
     }, 30_000, `${opts.entry} to open in the editor`)
     lastSaved = want ?? null
+    // The import's notice ("Imported … — 1 file") can arrive a moment after the file opens: wait for it, then close it.
+    await until(() => document.querySelector('.toast-stack [data-kind]'), 3_000, 'the import notice').catch(() => {})
     await closeToasts()
     await frames(2)
   },
