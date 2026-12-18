@@ -203,6 +203,10 @@ public class Build {
             int code = build(runId, entryPath);
             Bridge.writeInternal(
                     "warsha-timing: build " + (System.currentTimeMillis() - started) + "ms code=" + code);
+            // ECJ is now loaded and JIT-warm in this JVM, whatever this compile
+            // made of the student's code: the worker drops its own throwaway
+            // warm-up, which a Run pressed next would otherwise queue behind.
+            Bridge.phaseDone("ecj", String.valueOf(code));
             if (allowReuse && code == 0 && key != null) {
                 lastGoodKey = key;
                 lastGoodRunId = runId;

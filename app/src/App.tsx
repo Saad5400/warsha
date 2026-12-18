@@ -1004,17 +1004,22 @@ function Ide({ report }: { report: CapabilityReport }) {
   // saves real wait time; its ~1MB+3MB engine is small, where Python/C# would pull tens of MB unasked.
   // 600ms delay balances not blocking first paint against finishing before the student reads their code.
   // Silent on purpose (progress UI belongs to an explicit run); load() is idempotent so Run's call just joins this one.
+  // prepare() boots the engine AND compiles the open project into the reuse cache, so the first Run of an
+  // opened (or switched-to) project only launches; a Run pressed meanwhile outranks it (jvm.worker.js prebuild).
   useEffect(() => {
     if (!hydrated || !entryPath || langForPath(entryPath) !== 'java') return
     const timer = window.setTimeout(() => {
-      runtimeFor(entryPath)
-        ?.load(() => {})
-        .catch(() => {
-          // Swallowed: Run's own load() retries and is where a failure should surface.
-        })
+      const runtime = runtimeFor(entryPath)
+      if (runtime?.prepare) {
+        runtime.prepare(project.sourceFiles(), entryPath)
+        return
+      }
+      runtime?.load(() => {}).catch(() => {
+        // Swallowed: Run's own load() retries and is where a failure should surface.
+      })
     }, 600)
     return () => window.clearTimeout(timer)
-  }, [hydrated, entryPath])
+  }, [hydrated, entryPath, project, currentProject?.id])
 
   // Per file, not per app: Run starts whatever file is active (if runnable), never the one you're not looking at.
   useEffect(() => {

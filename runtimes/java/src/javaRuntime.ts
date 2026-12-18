@@ -30,6 +30,7 @@ type FromWorker =
   | { type: 'fatal'; text: string; duringBoot?: boolean }
   | { type: 'internal'; level: string; text: string; noise: boolean }
   | { type: 'repaired'; text: string }
+  | { type: 'warm' }
 
 export interface JavaRuntimeOptions {
   /**
@@ -173,6 +174,17 @@ export class JavaRuntime implements Runtime {
   /** Timings of the most recent engine boot. */
   lastBoot: { initMs: number; warmMs: number } | null = null
 
+  /**
+   * The compiler in the current JVM has compiled something, so a Run's compile
+   * costs a fraction of a second rather than the ~12 s first-compile bill. Reset
+   * whenever the JVM is replaced (Stop, a System.exit, a crash).
+   */
+  get isWarm(): boolean {
+    return this.compilerWarm
+  }
+  private compilerWarm = false
+  private warmWaiters: (() => void)[] = []
+
   constructor(options: JavaRuntimeOptions = {}) {
     this.workerUrl = String(options.workerUrl ?? DEFAULT_WORKER_URL)
     this.compilerJarPath = options.compilerJarPath ?? '/app/ecj.jar'
@@ -212,6 +224,49 @@ export class JavaRuntime implements Runtime {
     } finally {
       this.progressListeners.delete(onProgress)
     }
+  }
+
+  /**
+   * Boots the engine if needed and resolves once its compiler is warm (see
+   * isWarm), starting the background warm-up NOW instead of after its usual
+   * idle delay. For a caller that is about to need a fast compile and can wait
+   * for it -- a scripted video waits here before it starts recording. Rejects
+   * if the engine fails to boot.
+   */
+  async whenWarm(onProgress: (p: ProgressReport) => void = () => {}): Promise<void> {
+    await this.load(onProgress)
+    if (this.compilerWarm) return
+    const warmed = new Promise<void>((resolve) => this.warmWaiters.push(resolve))
+    this.worker?.postMessage({ type: 'warm-now' })
+    await warmed
+  }
+
+  /**
+   * Compiles the project ahead of the Run, in the background, so that Run finds
+   * it already built and only has to launch it (see prebuild in jvm.worker.js).
+   * Best effort and silent: errors are not reported (the Run reports its own),
+   * and a Run always outranks it. Boots the engine if it is not up yet. A newer
+   * call replaces a queued older one.
+   */
+  prepare(files: SourceFile[], entryPath: string): void {
+    void (async () => {
+      let entry: string
+      let payload: SourceFile[]
+      try {
+        entry = normalizePath(entryPath)
+        payload = files.map((file) => ({ path: normalizePath(file.path), content: file.content }))
+      } catch {
+        return
+      }
+      if (!entry.endsWith('.java') || !payload.some((file) => file.path === entry)) return
+      await this.load(() => {})
+      this.scope ??= await tabScope()
+      // A program running (or starting) owns the JVM; its own compile is what counts.
+      if (this.starting || (this.active && !this.active.ended)) return
+      this.worker?.postMessage({ type: 'prebuild', runId: this.nextRunId(), files: payload, entryPath: entry })
+    })().catch(() => {
+      // A boot failure surfaces on the Run that needs the engine.
+    })
   }
 
   async run(files: SourceFile[], entryPath: string, io: RunIO, opts?: RunOptions): Promise<RunSession> {
@@ -453,6 +508,9 @@ export class JavaRuntime implements Runtime {
   private spawn(): Promise<void> {
     this.lastProgress = null
     this.tainted = false
+    // A new JVM starts with a cold compiler. Anyone waiting in whenWarm() keeps
+    // waiting: the new worker's warm-up (or first compile) will settle them.
+    this.compilerWarm = false
 
     // CLASSIC worker: no { type: 'module' }. CheerpJ's loader.js only exposes
     // cheerpjInit under sloppy-mode classic-script hoisting; as a module worker
@@ -592,6 +650,11 @@ export class JavaRuntime implements Runtime {
 
       case 'internal':
         this.onInternalLog?.({ level: message.level, text: message.text, noise: message.noise })
+        return
+
+      case 'warm':
+        this.compilerWarm = true
+        for (const resolve of this.warmWaiters.splice(0)) resolve()
         return
     }
   }

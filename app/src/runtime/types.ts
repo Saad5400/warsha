@@ -90,6 +90,8 @@ export interface Runtime {
   isReady?(): boolean
   /** OPTIONAL — true while a run (or cell) occupies the engine; `format` would refuse then. */
   isBusy?(): boolean
+  /** OPTIONAL — compile the project in the background, ahead of a Run, so the Run only launches. Best effort and silent; boots the engine if needed. Only Java implements it (its first compile is the ~12 s one). */
+  prepare?(files: SourceFile[], entryPath: string): void
 }
 
 /**

@@ -84,6 +84,29 @@ const MEASURED_ASSETS = [
   { name: `cj3n${JAVA_VERSION}.wasm`, bytes: 3227431 },
 ]
 
+/* The byte ranges of CheerpJ's Java 17 runtime that a boot plus a first compile
+ * and run of a Scanner/collections program read, for cheerpjInit's
+ * `preloadResources`. Without it CheerpJ fetches them lazily, one ranged chunk
+ * at a time, each waiting on the last: on a first visit that was ~8.4 MB of the
+ * module image trickling in behind the boot and then again behind the first
+ * compile. With it they are requested at once, in parallel, at init. Once they
+ * are in the HTTP cache, a preload costs nothing.
+ *
+ * Generated, not written: boot Warsha in a fresh profile, run a program,
+ * let the warm-up finish, then evaluate `cjGetRuntimeResources()` in this
+ * worker (tools/qa/measure-java-latency.mjs's PRELOAD=dump prints it). Tied to
+ * the pinned CheerpJ 4.3 and JAVA_VERSION 17: regenerate it when either moves
+ * -- a stale list only costs wasted bytes, never correctness. */
+const PRELOAD_RESOURCES = {
+  '/lt/17/lib/modules': [0, 131072, 1179648, 6291456, 6422528, 7208960, 7864320, 8519680, 9175040, 9306112, 9437184, 10092544, 19005440, 19136512, 19660800, 19922944, 37617664, 37748736, 37879808, 38273024],
+  '/lt/etc/users': [0, 131072],
+  '/lt/etc/localtime': [],
+  '/lt/17/jre/lib/cheerpj-handlers.jar': [0, 131072],
+  '/lt/17/jre/lib/cheerpj-awt.jar': [0, 131072],
+  '/lt/17/jre/lib/cheerpj-jsobject.jar': [0, 131072],
+  '/lt/17/conf/security/java.security': [0, 131072],
+}
+
 /* Noise CheerpJ emits on the JS console, which must never reach a student.
  * ECJ's parser has one enormous generated method (Parser.consumeRule) that
  * CheerpJ's JIT refuses, so it logs a "JIT failure - please report a bug" line
@@ -199,10 +222,18 @@ async function Java_warsha_Bridge_writeErr(lib, text) {
 }
 
 async function Java_warsha_Bridge_writeDiag(lib, text) {
+  // A compile ahead of the Run (prebuild) reports nothing: the student did not
+  // ask for it, and a Run queued behind it must not show its stale errors.
+  if (silentDiagnostics) return
   post({ type: 'diag', text })
 }
 
 async function Java_warsha_Bridge_phaseDone(lib, phase, code) {
+  // Not a phase anyone awaits: Build saying ECJ has now run in this JVM.
+  if (String(phase) === 'ecj') {
+    markCompilerWarm()
+    return
+  }
   const waiters = phaseWaiters[String(phase)]
   if (waiters && waiters.length) waiters.shift()(Number(code))
   // No waiter means nobody asked (e.g. a report after the run was abandoned);
@@ -321,7 +352,38 @@ self.onmessage = (event) => {
       })
       return
 
+    case 'prebuild':
+      // Only the newest matters: a queued one is replaced, not added to.
+      pendingPrebuild = message
+      if (!prebuildQueued) {
+        prebuildQueued = true
+        enqueueCommandWork(() => {
+          prebuildQueued = false
+          const next = pendingPrebuild
+          pendingPrebuild = null
+          return next ? prebuild(next) : undefined
+        })
+      }
+      return
+
+    case 'warm-now':
+      // Someone needs a warm compiler now (the video driver): skip the delay.
+      if (compilerWarm) post({ type: 'warm' })
+      else {
+        cancelPendingWarmUp()
+        if (!warmedUp) {
+          warmedUp = true
+          enqueueCommandWork(() => warmCompiler())
+        }
+      }
+      return
+
     case 'run':
+      // A compile ahead of this run that has not started is moot: the run
+      // compiles (or reuses) for itself. One already in the JVM cannot be
+      // stopped, so it reports progress for the run waiting on it instead.
+      pendingPrebuild = null
+      if (background) background.promote()
       // A run outranks the warm-up. If the warm-up has not been sent to the
       // Server yet, drop it: commands are serialised inside the JVM, so a
       // warm-up already in flight would make this run wait out the whole ~12s
@@ -507,6 +569,7 @@ async function boot(cdnBase) {
   await cheerpjInit({
     status: 'none',
     version: JAVA_VERSION,
+    preloadResources: PRELOAD_RESOURCES,
     natives: {
       Java_warsha_Bridge_readLine,
       Java_warsha_Bridge_writeOut,
@@ -569,7 +632,7 @@ let warmUpTimer = null
 let warmedUp = false
 
 function scheduleWarmUp(delayMs) {
-  if (warmedUp || warmUpTimer !== null) return
+  if (warmedUp || compilerWarm || warmUpTimer !== null) return
   warmUpTimer = setTimeout(() => {
     warmUpTimer = null
     warmedUp = true
@@ -738,14 +801,15 @@ public class WarshaWarm {
 `
 
 async function warmCompiler() {
-  if (!serverLive) return
+  // A run or a prebuild that got there first already loaded ECJ.
+  if (!serverLive || compilerWarm) return
   const runId = 'warm0'
   addStringFile(`/str/w${runId}_0.java`, WARM_SOURCE)
   addStringFile(`/str/warsha-manifest-${runId}.tsv`, `w${runId}_0.java\tWarshaWarm.java`)
   const started = performance.now()
   const warmed = waitPhase('warm')
   sendCommand(`warm\t${runId}\tWarshaWarm.java`)
-  const code = await Promise.race([warmed, serverExited.then(() => 'dead')])
+  const code = await inBackground(() => Promise.race([warmed, serverExited.then(() => 'dead')]))
   post({
     type: 'internal',
     level: 'log',
@@ -793,13 +857,7 @@ async function compileAndRun({ runId, files, entryPath, debug }) {
   // real directory tree under /files/. Names are unique per run because there
   // is no way to delete a /str/ entry, and silently compiling a previous run's
   // source would be the worst possible bug.
-  const manifest = []
-  for (let i = 0; i < files.length; i++) {
-    const flatName = `w${runId}_${i}.java`
-    addStringFile('/str/' + flatName, files[i].content)
-    manifest.push(`${flatName}\t${files[i].path}`)
-  }
-  addStringFile(`/str/warsha-manifest-${runId}.tsv`, manifest.join('\n'))
+  stageFiles(runId, files)
 
   // 2. Compile (or reuse: Build skips ECJ when the staged project is identical
   //    to the last successfully compiled one). The Server reports through
@@ -858,6 +916,100 @@ async function compileAndRun({ runId, files, entryPath, debug }) {
     return
   }
   post({ type: 'done', exit: runStatus, compileMs, runMs, tainted: false })
+}
+
+/** Every project file into /str/ under a unique flat name, plus the manifest Build replays. */
+function stageFiles(runId, files) {
+  const manifest = []
+  for (let i = 0; i < files.length; i++) {
+    const flatName = `w${runId}_${i}.java`
+    addStringFile('/str/' + flatName, files[i].content)
+    manifest.push(`${flatName}\t${files[i].path}`)
+  }
+  addStringFile(`/str/warsha-manifest-${runId}.tsv`, manifest.join('\n'))
+}
+
+// --- compiling ahead of the Run ----------------------------------------------
+
+/** The newest prebuild not yet handed to the JVM, and whether a job will collect it. */
+let pendingPrebuild = null
+let prebuildQueued = false
+/** True while a prebuild compiles: its diagnostics are not the student's business. */
+let silentDiagnostics = false
+
+/**
+ * Compiles the open project into Build's reuse cache without running it, so the
+ * Run that follows is a cache hit: a launch, not a compile. On a JVM whose ECJ
+ * is not loaded yet this is the whole ~12 s first-compile bill, paid while the
+ * student reads instead of after they press Run -- and unlike the throwaway
+ * WARM_SOURCE it warms exactly the platform classes their code touches.
+ * Unchanged sources (a reload) are a reuse hit in milliseconds and load nothing.
+ */
+async function prebuild({ runId, files, entryPath }) {
+  if (!serverLive) return
+  stageFiles(runId, files)
+  const started = performance.now()
+  const done = waitPhase('prebuild')
+  silentDiagnostics = true
+  let code
+  try {
+    sendCommand(`prebuild\t${runId}\t${entryPath}`)
+    code = await inBackground(() => Promise.race([done, serverExited.then(() => 'dead')]))
+  } finally {
+    silentDiagnostics = false
+  }
+  post({
+    type: 'internal',
+    level: 'log',
+    text: `warsha-prebuild: ${Math.round(performance.now() - started)}ms code=${code}`,
+    noise: false,
+  })
+  // A reuse hit loaded no compiler; the next edit still wants a warm one.
+  scheduleWarmUp(WARM_UP_DELAY_MS)
+}
+
+// --- the compiler's warm state ------------------------------------------------
+
+/** ECJ has compiled something in this JVM (Build reported phase "ecj"). */
+let compilerWarm = false
+
+function markCompilerWarm() {
+  if (compilerWarm) return
+  compilerWarm = true
+  cancelPendingWarmUp()
+  post({ type: 'warm' })
+}
+
+/**
+ * Work the student did not ask for (the warm-up, a prebuild) occupying the
+ * single-threaded JVM. A Run that arrives meanwhile has to wait for it -- the
+ * JVM cannot be interrupted -- and used to wait in silence, on a console that
+ * said its program was running. promote() makes the wait say what it is: the
+ * same gated "Compiling your code…" report, with download bytes, a real compile
+ * shows.
+ */
+let background = null
+
+async function inBackground(wait) {
+  let stop = null
+  background = {
+    promote() {
+      if (stop) return
+      const report = { type: 'progress', phase: 'compile', message: 'Compiling your code…' }
+      const gate = announceAfter(report)
+      const stopCounting = reportDownloads(gate, report, FIRST_COMPILE_DOWNLOAD_BYTES)
+      stop = () => {
+        stopCounting()
+        gate.cancel()
+      }
+    },
+  }
+  try {
+    return await wait()
+  } finally {
+    background = null
+    if (stop) stop()
+  }
 }
 
 // --- /files/ repair --------------------------------------------------------
