@@ -82,10 +82,14 @@ default Run is still its program). Running it runs its tests:
   1.11.4, EPL-2.0, sha256-pinned; the version catodemy's video studio uses).
   `build-bootstrap.sh` builds `warsha-junit.jar` from `src/junit/Runner.java`
   against it. Both deploy at the site root beside `ecj.jar`.
-- `Build` puts JUnit on ECJ's classpath (`-cp /app/junit.jar`) only when a
-  source mentions `org.junit`, and drops a `junit.txt` marker in the run
-  directory. Every other compile is untouched: ECJ indexes each classpath jar,
-  and 2.8 MB read over HTTP Range would tax every compile for nothing.
+- `Build` puts JUnit on ECJ's classpath only when a source mentions
+  `org.junit`, and drops a `junit.txt` marker in the run directory. Every other
+  compile is untouched: ECJ indexes each classpath jar, and 2.8 MB read over
+  HTTP Range would tax every compile for nothing. The `-cp` is JUnit followed
+  by `java.class.path` (`Build.junitClasspath`), because an explicit `-cp`
+  replaces ECJ's default: with JUnit alone, a debug run's instrumented sources
+  could not see `warsha.Dbg`, failed to compile, and every debug run of a JUnit
+  project fell back to running without breakpoints (found in QA, 2026-12-18).
 - `Launcher` gives a marked run its usual per-run loader over `out/`, but
   parented on ONE loader over `junit.jar` + `warsha-junit.jar` that the JVM
   keeps (never the Server's own classpath, which every student class lookup

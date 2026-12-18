@@ -25,6 +25,11 @@ if [ ! -f ecj.jar ]; then
   exit 1
 fi
 
+if [ ! -f junit.jar ]; then
+  echo "junit.jar missing — run ./fetch-compiler.sh first" >&2
+  exit 1
+fi
+
 echo "==> javac --release 17 -Werror  (src/bootstrap)"
 javac --release 17 -encoding UTF-8 -Xlint:all -Werror -cp ecj.jar -d "$OUT/classes" src/bootstrap/*.java
 
@@ -34,10 +39,6 @@ javac --release 17 -encoding UTF-8 -Xlint:all -cp "ecj.jar:$OUT/classes" -d "$OU
 echo "==> run BootstrapSelfTest"
 java -cp "ecj.jar:$OUT/classes" warsha.BootstrapSelfTest
 
-if [ ! -f junit.jar ]; then
-  echo "junit.jar missing — run ./fetch-compiler.sh first" >&2
-  exit 1
-fi
 
 echo "==> javac --release 17 -Werror  (src/junit, the test runner)"
 mkdir -p "$OUT/junit"

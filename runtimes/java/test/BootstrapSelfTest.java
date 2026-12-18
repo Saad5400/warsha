@@ -51,6 +51,7 @@ public final class BootstrapSelfTest {
 
         ecj_reportsDiagnosticsOnAKnownChannel();
         ecj_compilesTwoPackagesWithInheritance();
+        ecj_junitClasspathKeepsWarshaVisible();
 
         workspace_stagesOnlyWhatDiffers();
         workspace_diffReportsWritesDeletesAndSkips();
@@ -443,6 +444,42 @@ public final class BootstrapSelfTest {
         // The entry name Build would hand to Launcher for this project.
         check("build+ecj agree on the binary name", "app.Main",
             Build.mainClassOf("app/Main.java", read(new File(app, "Main.java"))));
+    }
+
+    /**
+     * A project that uses JUnit compiles with an explicit -cp (Build.junitClasspath).
+     * That must still see the bootstrap's own classes: a debug run's
+     * instrumented sources call warsha.Dbg, and with -cp naming JUnit alone
+     * every debug run of a JUnit project failed to compile. Needs junit.jar
+     * beside ecj.jar (validate.sh checks for it first).
+     */
+    private static void ecj_junitClasspathKeepsWarshaVisible() throws Exception {
+        check("junitClasspath: no JUnit deployed -> no -cp", null, Build.junitClasspath(null, "a.jar"));
+        check("junitClasspath: no JVM classpath -> JUnit alone", "junit.jar", Build.junitClasspath("junit.jar", ""));
+        check("junitClasspath: JUnit, then the JVM's classpath", "junit.jar" + File.pathSeparator + "a.jar",
+            Build.junitClasspath("junit.jar", "a.jar"));
+
+        File dir = tempDir("ecj-junit");
+        File out = new File(dir, "out");
+        if (!out.mkdirs()) throw new IllegalStateException("cannot create fixture dirs");
+        File src = new File(dir, "CalcTest.java");
+        write(src,
+            "import org.junit.jupiter.api.Test;\n"
+            + "import static org.junit.jupiter.api.Assertions.*;\n"
+            + "public class CalcTest {\n"
+            + "  @Test void adds() { Class<?> dbg = warsha.Dbg.class; assertEquals(4, 2 + 2); }\n"
+            + "}\n");
+        String junit = new File("junit.jar").getAbsolutePath();
+        String cp = Build.junitClasspath(junit, System.getProperty("java.class.path"));
+
+        StringWriter o = new StringWriter();
+        StringWriter e = new StringWriter();
+        boolean ok = BatchCompiler.compile(
+            new String[] { src.getPath(), "-d", out.getPath(), "-cp", cp,
+                           "-17", "-proc:none", "-nowarn", "-encoding", "UTF-8" },
+            new PrintWriter(o), new PrintWriter(e), null);
+        check("ecj: a JUnit test that also names warsha.* compiles with Build's -cp", true, ok);
+        if (!ok) System.out.println("  compiler said: " + o + e);
     }
 
     // --- tiny assertion helpers ---------------------------------------------

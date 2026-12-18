@@ -323,9 +323,24 @@ public class Build {
         // JUnit on the compile classpath only for a project that uses it: ECJ
         // indexes every classpath jar, and 2.8 MB of JUnit read over HTTP Range
         // would cost every other compile for nothing.
-        String classpath = usesJUnit && junitJar != null ? junitJar : null;
-        if (classpath != null) writeAll(junitMarkerFile(runId), classpath);
+        String classpath = usesJUnit ? junitClasspath(junitJar, System.getProperty("java.class.path")) : null;
+        if (classpath != null) writeAll(junitMarkerFile(runId), junitJar);
         return compile(sourcePaths, out, classpath) ? 0 : 1;
+    }
+
+    /**
+     * ECJ's -cp for a project that uses JUnit: the JUnit jar, THEN the JVM's own
+     * classpath. An explicit -cp replaces ECJ's default, which is
+     * java.class.path (warsha-boot.jar + ecj.jar here), so JUnit alone would
+     * hide warsha.* from the student's code -- and a debug run's instrumented
+     * sources call warsha.Dbg, so every debug run of a JUnit project failed to
+     * compile and fell back to running without breakpoints. Null when JUnit is
+     * not deployed.
+     */
+    static String junitClasspath(String junit, String jvmClasspath) {
+        if (junit == null) return null;
+        if (jvmClasspath == null || jvmClasspath.isEmpty()) return junit;
+        return junit + File.pathSeparator + jvmClasspath;
     }
 
     /**
