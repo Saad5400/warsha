@@ -445,7 +445,7 @@ export function installVideo() {
   st.textContent =
     'html[data-video] .cm-cursorLayer{animation:none!important}' +
     'html[data-video][data-video-caret="0"] .cm-cursorLayer{visibility:hidden}' +
-    'html[data-video] section.console-panel .console-transcript,html[data-video] section.console-panel .stdin-input{font-size:23px!important;line-height:1.4!important}'
+    'html[data-video] section.console-panel .console-transcript,html[data-video] section.console-panel .stdin-input{font-size:var(--video-console-font,23px)!important;line-height:1.4!important}'
   document.head.append(st)
   window.__warshaVideo = api
 }
