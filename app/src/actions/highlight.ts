@@ -55,7 +55,7 @@ async function parserFor(key: GrammarKey): Promise<CodeParser> {
   let parser: CodeParser
   switch (key) {
     case 'java':
-      parser = (await import('@codemirror/lang-java')).javaLanguage.parser
+      parser = (await import('../editor/javaLanguage')).javaLanguage.parser
       break
     case 'python':
       parser = (await import('@codemirror/lang-python')).pythonLanguage.parser
