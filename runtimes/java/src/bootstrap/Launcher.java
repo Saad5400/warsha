@@ -57,15 +57,10 @@ public class Launcher {
         int status = 0;
         try {
             String mainClass = readMainClass(runId);
-            String[] junit = junitJars(runId);
+            ClassLoader junit = junitLoader(runId);
             URLClassLoader loader = new URLClassLoader(
-                    junit == null
-                            ? new URL[] { Build.outDir(runId).toURI().toURL() }
-                            : new URL[] {
-                                Build.outDir(runId).toURI().toURL(),
-                                new File(junit[0]).toURI().toURL(),
-                                new File(junit[1]).toURI().toURL() },
-                    Launcher.class.getClassLoader());
+                    new URL[] { Build.outDir(runId).toURI().toURL() },
+                    junit != null ? junit : Launcher.class.getClassLoader());
             Class<?> entry = Class.forName(mainClass, true, loader);
             Method main;
             try {
@@ -100,17 +95,32 @@ public class Launcher {
         return status;
     }
 
+    /** JUnit + Warsha's runner, loaded once per JVM; see junitLoader. */
+    private static URLClassLoader junitLoader = null;
+
     /**
-     * The JUnit jar and Warsha's runner jar when this run was compiled against
-     * JUnit (Build's marker), else null. Both join the run's class loader, so
-     * the student's test classes, JUnit and the runner all see one another;
-     * nothing of JUnit is on the Server's own classpath, which every other run
-     * would otherwise pay to search.
+     * The parent for this run's class loader when it was compiled against JUnit
+     * (Build's marker), else null: a loader over the JUnit jar and Warsha's
+     * runner jar, so the student's test classes (in the per-run child) see
+     * JUnit, and the runner sees them through the Class it is handed.
+     *
+     * Made ONCE per JVM and shared by every test run, unlike the per-run child:
+     * JUnit is several hundred classes, and a fresh loader per run made CheerpJ
+     * load and JIT them all again (an unchanged second test run took 2.45 s).
+     * Safe to share because it holds only JUnit and the runner, never anything
+     * of the student's. Nothing of JUnit is on the Server's own classpath, which
+     * every other run's class lookups would otherwise pay to search.
      */
-    private static String[] junitJars(String runId) {
+    private static ClassLoader junitLoader(String runId) throws java.net.MalformedURLException {
         if (Build.junitJar == null || Build.junitRunnerJar == null) return null;
         if (!Build.junitMarkerFile(runId).isFile()) return null;
-        return new String[] { Build.junitJar, Build.junitRunnerJar };
+        if (junitLoader == null) {
+            junitLoader = new URLClassLoader(new URL[] {
+                    new File(Build.junitJar).toURI().toURL(),
+                    new File(Build.junitRunnerJar).toURI().toURL() },
+                    Launcher.class.getClassLoader());
+        }
+        return junitLoader;
     }
 
     /**
