@@ -245,10 +245,12 @@ function outRects(text: string, scroll = false): VideoRect[] {
 
 let lastConsoleKey = ''
 /** A notice (the import's "Imported … — 1 file", a save) is closed, as a student would, so it never sits over a frame. */
+// The notice stack (components/ui/Toast.tsx): its state contract is `role="status"` on the stack and `data-kind` on each row.
+const TOASTS = '[role="status"] > [data-kind]'
 async function closeToasts() {
-  if (!document.querySelector('.toast-stack [data-kind]')) return
-  for (const b of document.querySelectorAll<HTMLButtonElement>('.toast-stack [data-kind] button')) b.click()
-  await until(() => !document.querySelector('.toast-stack [data-kind]'), 10_000, 'the notice to close').catch(() => {})
+  if (!document.querySelector(TOASTS)) return
+  for (const b of document.querySelectorAll<HTMLButtonElement>(TOASTS + ' button')) b.click()
+  await until(() => !document.querySelector(TOASTS), 10_000, 'the notice to close').catch(() => {})
 }
 let lastSaved: string | null = null
 
@@ -263,7 +265,7 @@ const api = {
     }, 30_000, `${opts.entry} to open in the editor`)
     lastSaved = want ?? null
     // The import's notice ("Imported … — 1 file") can arrive a moment after the file opens: wait for it, then close it.
-    await until(() => document.querySelector('.toast-stack [data-kind]'), 3_000, 'the import notice').catch(() => {})
+    await until(() => document.querySelector(TOASTS), 3_000, 'the import notice').catch(() => {})
     await closeToasts()
     await frames(2)
   },
