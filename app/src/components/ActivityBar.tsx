@@ -8,7 +8,7 @@ import { COPY } from '../copy'
 // Row 2, under the full-width title bar, so they stack instead of meeting at a corner (VS Code's frame).
 // No top padding: it used to be 4px, leaving the active rule floating above a bare sliver of surface.
 const RAIL =
-  'flex flex-col items-center flex-none w-activity bg-surface-0 ' +
+  'activity-bar flex flex-col items-center flex-none w-activity bg-surface-0 ' +
   'shadow-[inset_-1px_0_0_0_var(--border-subtle)] pl-[env(safe-area-inset-left)] ' +
   'col-start-1 row-start-2 row-span-1'
 

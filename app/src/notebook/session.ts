@@ -175,6 +175,12 @@ export class NotebookSession {
     this.set({ cells })
   }
 
+  /** The kernel was booted outside a run (recording mode's ready(), src/recording.ts): show it
+   *  ready, as a first run would have left it. */
+  booted() {
+    if (this.state.kernel === 'off' && !this.busy) this.set({ kernel: 'idle' })
+  }
+
   get busy(): boolean {
     return this.state.running !== null || this.queue.length > 0 || this.waitingTurn !== null
   }

@@ -193,6 +193,11 @@ boot the real engines against a served production build and assert what a studen
 actually see, rather than what type-checks. See [`tools/qa/README.md`](tools/qa/README.md);
 everything in it is configurable by environment variable and defaults to `127.0.0.1`.
 
+**Recording teaching videos:** add `?record=1` (with `&fontSize=20`, `&lineNumbers=1`, `&lang=`)
+for a clean presentation layout and a script API, `window.__warshaRecorder`, that loads a
+notebook, types cells visibly, runs them and reports the on-screen boxes of code and output
+lines. See [Recording mode](tools/qa/README.md#recording-mode).
+
 `app/dist` is the entire deployable artifact — put it on any static host (GitHub Pages,
 Netlify, an S3 bucket, a school's own web server). One hosting note: the WebAssembly
 runtimes need cross-origin isolation, which normally means setting COOP/COEP response

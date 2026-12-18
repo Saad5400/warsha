@@ -78,7 +78,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         // Top-trailing at ≥900px; bottom-centre above the status bar below that
         // (see provider comment for why). Keyboard up trumps width either way.
         className={
-          'pointer-events-none fixed inset-x-0 z-(--z-toast) flex flex-col gap-2 px-4 ' +
+          'toast-stack pointer-events-none fixed inset-x-0 z-(--z-toast) flex flex-col gap-2 px-4 ' +
           (keyboardOpen || wide ? 'items-end' : 'items-center')
         }
         // The offset tracks a bar (ARCHITECTURE §4.2's exception). With the keyboard up it sits

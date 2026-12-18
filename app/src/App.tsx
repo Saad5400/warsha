@@ -141,6 +141,7 @@ import { DirectionProvider } from '@radix-ui/react-direction'
 import { LOCALES, LOCALE_NAMES, dirOf, locale, setLocale, useLocale, type Locale } from './i18n/locale'
 import { currentPrefix, currentRoute, navigate, routePath, type Route } from './router'
 import pkg from '../package.json'
+import { recording, registerRecorderShell } from './recording'
 
 /** Below this, the sidebar becomes a drawer and keyboard compaction applies —
  *  the only layout change at any screen size. */
@@ -281,7 +282,8 @@ function Ide({ report }: { report: CapabilityReport }) {
   const [tabs, setTabs] = useState<string[]>([])
   const [activePath, setActivePath] = useState<string | null>(null)
   const [entryPath, setEntryPath] = useState<string | null>(initial.entryPath)
-  const [fontSize, setFontSize] = useState(initial.fontSize)
+  // A recording (?record=1) sets its own size for this visit and never saves it.
+  const [fontSize, setFontSize] = useState(recording?.fontSize ?? initial.fontSize)
   // How wide one indentation level is drawn (status bar "Spaces: N"). Visual only;
   // a bad stored value falls back to auto. The editor reports what the open file shows.
   const [indentPref, setIndentPref] = useState<IndentDisplayPref>(() =>
@@ -301,7 +303,7 @@ function Ide({ report }: { report: CapabilityReport }) {
   // Unused for Java/Python, which have no preview.
   const [outputView, setOutputView] = useState<OutputView | null>(null)
   const [hand, setHand] = useState<'right' | 'left'>(initial.hand)
-  const [explorerDocked, setExplorerDocked] = useState(true)
+  const [explorerDocked, setExplorerDocked] = useState(!recording)
   const [drawerOpen, setDrawerOpen] = useState(false)
   // One sidebar, two views (Explorer/Search); visibility still tracked by explorerDocked/drawerOpen above.
   const [sideView, setSideView] = useState<SideView>('explorer')
@@ -972,7 +974,7 @@ function Ide({ report }: { report: CapabilityReport }) {
       openTabs: tabs,
       activePath,
       entryPath,
-      fontSize,
+      fontSize: recording ? prefs().fontSize : fontSize,
       uiScale,
       consoleCollapsed: !consoleOpen,
       // Never persist the maximized over-ask: a session that ends maximized
@@ -1720,6 +1722,26 @@ function Ide({ report }: { report: CapabilityReport }) {
     claimForBackup(meta.id)
     notify(done, 'success')
   }
+
+  /* Recording mode's load() (src/recording.ts): New project ▸ Import without the dialogs, opening
+     the notebook as the only tab. Inert unless ?record=1. */
+  const recorderImport = useRef<(name: string, files: File[]) => Promise<void>>(async () => {})
+  recorderImport.current = async (name, files) => {
+    const result = await importFiles(files.map((file) => ({ path: file.name, file })))
+    if (result.skipped.length) throw new Error(`warshaRecorder.load: left out ${result.skipped.map((s) => `${s.path} (${s.reason})`).join(', ')}`)
+    const nb = result.snapshot.files.find((f) => /\.ipynb$/i.test(f.path))?.path ?? null
+    setView('editor')
+    await importAsNewProject(result.snapshot, nb ?? entryCandidates(result.snapshot.files)[0] ?? null, name)
+    if (nb && project.read(nb) !== undefined) {
+      setTabs([nb])
+      setActivePath(nb)
+    }
+  }
+  useEffect(() => {
+    if (!recording || !hydrated) return
+    registerRecorderShell({ importProject: (name, files) => recorderImport.current(name, files) })
+    return () => registerRecorderShell(null)
+  }, [hydrated])
 
   const exportProject = async () => {
     flushNotebooks()
