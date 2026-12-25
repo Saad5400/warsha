@@ -87,7 +87,8 @@ one-time boxes to tick:
    Community License requires using the `cjrtnc.leaningtech.com` domain, and that "if you
    wish to self-host CheerpJ, you will need a Commercial License." Mirroring, vendoring,
    proxying, or caching the runtime onto our own hosting would breach the free tier. This
-   is why Warsha's Java runtime is CDN-loaded and cannot be made to work offline.
+   is why Warsha's Java runtime is CDN-loaded. (The student's own browser keeps what it downloaded
+   from that CDN, as its HTTP cache is meant to; nothing is stored on or served from our hosting.)
 2. **We must give appropriate credit.** The licensing table lists "give appropriate
    credits" as the action point for both individuals and FOSS projects. Warsha satisfies
    this in the README license section, in this file, and in the app's About/attribution

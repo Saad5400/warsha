@@ -946,7 +946,10 @@ if (typeof window === 'undefined') {
         // byte-range path it had before this caching layer existed. This does not
         // cost offline support: a range read could never be served from Cache
         // Storage anyway, and neither the app shell nor Pyodide uses Range.
-        // See runtimes/java/INTEGRATION.md ("The host must support HTTP Range").
+        // Since 2026-12-25 the JVM worker fetches the jars whole and cuts the
+        // ranges itself (jvm.worker.js, "engine downloads"), so what still comes
+        // through here is CheerpJ's own CDN, whose pieces that worker keeps.
+        // See runtimes/java/INTEGRATION.md.
         if (r.headers.has("range")) {
             event.respondWith(
                 fetch(request)

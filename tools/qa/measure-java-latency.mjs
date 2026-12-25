@@ -15,7 +15,6 @@
  *   cold-after-Ns    fresh profile, page load, N s of "typing" (IDLE_MS), edit, Run
  *   second-run       Run again, nothing changed
  *   edit-rerun       change one string literal, Run
- *   (PRELOAD=dump    also prints cjGetRuntimeResources() for jvm.worker.js)
  *   revisit-*        same profile after one earlier visit (HTTP cache + IndexedDB warm):
  *                    a new project, Run at once / after N s of "typing"
  *   ready-run        fresh profile, a 2-class project opened, READY_MS (60 s) of
@@ -179,12 +178,6 @@ for (let round = 0; round < ROUNDS; round++) {
       await s.page.waitForTimeout(IDLE_MS)
       await setEditorText(s.page, project(1, 'typed')[0][1])
       add(`cold-after-${IDLE_MS / 1000}s`, await timedRun(s.page, 'OUT-typed'))
-      if (process.env.PRELOAD === 'dump') {
-        // jvm.worker.js PRELOAD_RESOURCES: what this boot + compile + run read from CheerpJ's runtime.
-        await s.page.waitForTimeout(20000) // the background warm-up, if it still runs
-        const worker = s.page.workers().find((w) => /jvm/.test(w.url()))
-        console.log('PRELOAD_RESOURCES', await worker.evaluate(() => cjGetRuntimeResources()))
-      }
     } finally {
       await s.close().catch(() => {})
     }

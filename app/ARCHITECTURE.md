@@ -243,16 +243,15 @@ a real Vite build and a real dev server.
   `Content-Range` on each; the Cache API ignores the `Range` header and would replay the full stored
   `200`, so a single cached full-body `ecj.jar` (CheerpJ's own whole-jar refetch after a flaky range
   leaves one) would poison every later range read and Java would stop starting. Range requests going
-  straight to the network keep CheerpJ on the exact byte-range path it had before this layer existed;
+  straight to the network keep that from happening. (Since 2026-12-25 the JVM worker fetches the jars
+  whole and cuts CheerpJ's ranges itself, so none should arrive; the rule stays as the safety net.)
   `tools/qa/sw-range.mjs` guards it. Cache Storage is kept from eviction by the same
   `requestPersistence()` (`fs/health.ts`) that protects OPFS. Runtime coverage differs by engine and
   is deliberate: **Python (Pyodide) works fully offline** — jsdelivr serves it over CORS, so every
-  piece caches. **Java (CheerpJ) is not guaranteed offline**: it pulls its loader via a no-cors
-  `importScripts()` (an opaque response we refuse to store — opaque entries are quota-padded by Chrome
-  and would risk evicting OPFS) and lazily fetches runtime pieces it never touched on the first run.
-  The bulk of CheerpJ (`cj3.wasm` et al., fetched CORS) still caches, so it is persisted, just not
-  offline-complete. `tools/qa/offline-check.mjs` asserts the shell + Python offline; Java offline is a
-  known limitation. Two departures
+  piece caches. **Java (CheerpJ) works offline for what a student has already used**: the JVM worker
+  fetches its scripts over CORS, so they cache, and keeps the runtime's pieces itself (the
+  `cheerpj-ranges-*` cache, `runtimes/java/INTEGRATION.md`); a class no earlier run touched still
+  needs the network once. `tools/qa/java-download-check.mjs` asserts it. `tools/qa/offline-check.mjs` asserts the shell + Python offline. Two departures
   from upstream: (a) it registers **even when the origin already sends the isolation headers**
   (production nginx), because the worker is now needed for offline, not only for headers; (b) the
   isolation *reload* is gated on `!crossOriginIsolated`, so a header-less host still reloads exactly

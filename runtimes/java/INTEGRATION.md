@@ -7,6 +7,33 @@ the TypeScript source directly. Two assets are produced at build time and never
 committed: `ecj.jar` (fetched) and `warsha-boot.jar` (compiled — this one needs
 a JDK 17+ on the build machine, see §"2026-08-06: Java 17").
 
+## 2026-12-25: engine downloads, in parallel and kept
+
+Two things made Java slow on a phone, both measured on the live site:
+
+- CheerpJ reads its runtime and our jars in 128 KB ranges, mostly each waiting
+  on the last. The first compile read `ecj.jar` in ~20 of them.
+- Browsers did not keep the module image's ranges, whatever the CDN's `max-age`
+  says, so **every** visit downloaded the same ~10 MB again.
+
+`jvm.worker.js` ("engine downloads") now answers CheerpJ's ranged `fetch` itself:
+
+- **Our jars** are fetched whole, once, and every range is cut from that copy.
+  It is a plain GET, so the service worker keeps it and the host needs no Range
+  support. `ecj.jar` starts downloading with the engine, not at the first compile.
+- **CheerpJ's runtime** is kept as pieces in Cache Storage (`cheerpj-ranges-1`),
+  in the student's browser. It still comes from Leaning Technologies' CDN only,
+  as the licence requires. `PREFETCH_RANGES` lists what a first Run reads; it is
+  fetched six 512 KB pieces at a time, and each is kept as it lands, so a
+  cut-off visit resumes.
+- A request silent for 20 s, or failing, is retried. A runtime whose size or
+  `Last-Modified` changed drops every piece kept from before it.
+- Progress is real: `total` is what is still missing, not a measured floor.
+
+`tools/qa/java-download-check.mjs` covers all of it, and prints the ranges a
+first Run needed that `PREFETCH_RANGES` lacks: re-measure when CheerpJ or
+`JAVA_VERSION` moves.
+
 ## 2026-12-18: compile ahead of Run, a warm signal, preloading, JUnit 5
 
 Four changes, driven by Warsha becoming the editor inside scripted teaching
@@ -57,14 +84,9 @@ both run inside `inBackground()`; a Run arriving meanwhile calls
 (with download bytes) a real compile shows. Before this, a Run queued behind
 the warm-up sat on "Your program is running" with nothing changing.
 
-**4. `preloadResources`.** `PRELOAD_RESOURCES` in `jvm.worker.js` lists the
-byte ranges of CheerpJ's Java 17 runtime (~8.4 MB of `/lt/17/lib/modules`
-plus a few small files) that a boot, a first compile and a run read. Passed
-to `cheerpjInit`, CheerpJ requests them in parallel at init instead of one
-lazy ranged chunk at a time. It only matters when the HTTP cache is cold
-(a first visit); afterwards the preload is served from cache. Generated with
-`cjGetRuntimeResources()` (`PRELOAD=dump node tools/qa/measure-java-latency.mjs`);
-regenerate it whenever CheerpJ or `JAVA_VERSION` moves.
+**4. `preloadResources`.** Replaced on 2026-12-25 by the worker's own
+prefetch, above: CheerpJ requested the preloaded ranges largely one after
+another, and browsers did not keep them for the next visit.
 
 **The warm signal.** `JavaRuntime.isWarm` is true once the compiler in the
 current JVM has compiled anything (warm-up, prebuild or a Run); the worker
@@ -518,7 +540,9 @@ new JavaRuntime({ compilerJarPath: '/app/warsha/ecj.jar' })
 
 Getting this wrong fails at `load()` with a CheerpJ network error, not silently.
 
-**The host must support HTTP Range.** CheerpJ reads the jar in byte ranges;
+**The host no longer needs HTTP Range** (2026-12-25): the worker fetches the jars
+whole and cuts CheerpJ's ranges itself. What follows is why it used to, and still
+applies to the harness if that layer is bypassed. CheerpJ reads the jar in byte ranges;
 against a server that ignores `Range` it logs `HTTP server does not support the
 'Range' header. CheerpJ cannot run.` and then refetches the whole jar, making
 every compile look seconds slower. S3, Cloudflare Pages, Netlify and GitHub Pages

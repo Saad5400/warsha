@@ -59,52 +59,44 @@ const workdirFor = (runId) => {
   return scope ? `/files/warsha-work-${scope[1]}/` : '/files/warsha-work/'
 }
 
-/* Engine assets worth measuring, for a determinate progress bar.
+/* CheerpJ's own files, fetched together before its loader asks for them one
+ * after another, and left in the HTTP cache (and the service worker's) for it:
+ * they are served with `cache-control: max-age=31536000`.
  *
- * Streaming them ourselves reports real byte counts and leaves them in the HTTP
- * cache for cheerpjInit, which then does NOT download them again: they are
- * served with `cache-control: max-age=31536000`, and a repeat fetch measured
- * 2 ms against 208 ms for the first one.
- *
- * The byte SIZES have to be hardcoded. The CDN sends
- * `access-control-allow-origin: *` and even lists content-length in
- * `access-control-expose-headers`, but it never actually SENDS a Content-Length
- * (responses are gzip/chunked; verified with `Accept-Encoding: identity` too), so
- * `response.headers.get('content-length')` is null and there is no way to learn
- * the total from the response itself. These are the measured sizes of the
- * PINNED 4.3 assets; if they are ever wrong the code below falls back to
- * reporting `loaded` with no total, which degrades the UI to an indeterminate
- * sweep rather than showing a bar that lies. */
-const MEASURED_ASSETS = [
+ * The byte SIZES have to be hardcoded. These responses are gzip/chunked, so
+ * Content-Length is absent and the progress bar cannot learn a total from them.
+ * Measured (decoded) for the PINNED 4.3 assets; a wrong one only skews the bar. */
+const ENGINE_ASSETS = [
+  { name: 'loader.js', bytes: 7521 },
+  { name: 'cheerpOS.js', bytes: 90871 },
   { name: 'cj3.wasm', bytes: 372758 },
   { name: 'cj3.js', bytes: 666055 },
   // Per-runtime native module: each Java version has its own cj3n<version>.wasm
-  // and the loader fetches whichever `version` selects. It is the single
-  // biggest asset, so leaving it out made the bar finish at ~24% and stall.
+  // and the loader fetches whichever `version` selects.
   { name: `cj3n${JAVA_VERSION}.wasm`, bytes: 3227431 },
 ]
 
-/* The byte ranges of CheerpJ's Java 17 runtime that a boot plus a first compile
- * and run of a Scanner/collections program read, for cheerpjInit's
- * `preloadResources`. Without it CheerpJ fetches them lazily, one ranged chunk
- * at a time, each waiting on the last: on a first visit that was ~8.4 MB of the
- * module image trickling in behind the boot and then again behind the first
- * compile. With it they are requested at once, in parallel, at init. Once they
- * are in the HTTP cache, a preload costs nothing.
+/* The byte ranges [start, end) of CheerpJ's Java 17 runtime that a boot plus a
+ * first compile and run of a small program read, read-ahead included. They are
+ * fetched up front, in parallel (see "engine downloads" below), instead of when
+ * the JVM trips over them one at a time.
  *
- * Generated, not written: boot Warsha in a fresh profile, run a program,
- * let the warm-up finish, then evaluate `cjGetRuntimeResources()` in this
- * worker (tools/qa/measure-java-latency.mjs's PRELOAD=dump prints it). Tied to
- * the pinned CheerpJ 4.3 and JAVA_VERSION 17: regenerate it when either moves
- * -- a stale list only costs wasted bytes, never correctness. */
-const PRELOAD_RESOURCES = {
-  '/lt/17/lib/modules': [0, 131072, 1179648, 6291456, 6422528, 7208960, 7864320, 8519680, 9175040, 9306112, 9437184, 10092544, 19005440, 19136512, 19660800, 19922944, 37617664, 37748736, 37879808, 38273024],
-  '/lt/etc/users': [0, 131072],
-  '/lt/etc/localtime': [],
-  '/lt/17/jre/lib/cheerpj-handlers.jar': [0, 131072],
-  '/lt/17/jre/lib/cheerpj-awt.jar': [0, 131072],
-  '/lt/17/jre/lib/cheerpj-jsobject.jar': [0, 131072],
-  '/lt/17/conf/security/java.security': [0, 131072],
+ * Measured, not written: the ranged requests of a fresh profile's first Run
+ * (tools/qa/java-download-check.mjs prints any this list misses). Tied to the
+ * pinned CheerpJ 4.3 and JAVA_VERSION 17: re-measure when either moves -- a
+ * stale list only costs wasted bytes, never correctness. */
+const PREFETCH_RANGES = {
+  [`${JAVA_VERSION}/lib/modules`]: [
+    [0, 7340032], [7733248, 8650752], [9043968, 10223616],
+    [19005440, 19267584], [19529728, 20054016], [37486592, 38145733],
+  ],
+  [`${JAVA_VERSION}/conf/security/java.security`]: [[0, 131072]],
+  [`${JAVA_VERSION}/jre/lib/cheerpj-jsobject.jar`]: [[0, 131072]],
+  [`${JAVA_VERSION}/jre/lib/cheerpj-awt.jar`]: [[0, 131072]],
+  [`${JAVA_VERSION}/jre/lib/cheerpj-handlers.jar`]: [[0, 131072]],
+  'etc/users': [[0, 131072]],
+  // Answers 204, so it is never kept as a piece: asked for early, for the HTTP cache.
+  'etc/localtime': [[0, 131072]],
 }
 
 /* Noise CheerpJ emits on the JS console, which must never reach a student.
@@ -140,7 +132,7 @@ function announceAfter(payload) {
   let fired = false
   const timer = setTimeout(() => {
     fired = true
-    post(payload)
+    post(typeof payload === 'function' ? payload() : payload)
   }, ANNOUNCE_AFTER_MS)
   return {
     get announced() {
@@ -480,108 +472,407 @@ function anchorRelativePaths() {
 
 // --- boot ------------------------------------------------------------------
 
+// --- engine downloads --------------------------------------------------------
+// CheerpJ reads its Java runtime (a 38 MB module image on its CDN) and our jars
+// in 128 KB HTTP ranges, mostly one waiting on the last. Left alone that made
+// Java slow in two ways, both measured on the live site (2026-12-25):
+//   - every range is a round trip. The first compile read ecj.jar in ~20 of
+//     them, in sequence: on a phone, minutes of waiting for 3.4 MB.
+//   - browsers did not keep the module image's ranges, whatever its max-age
+//     says: EVERY visit downloaded the same ~10 MB again.
+// So the worker's fetch answers ranged reads itself:
+//   - our jars are fetched whole, once, and every range is cut from that copy.
+//     A plain GET also lets the service worker keep them, and needs no Range
+//     support from the host.
+//   - the runtime's ranges are kept as pieces in Cache Storage: in the
+//     student's own browser, still downloaded from CheerpJ's CDN, which its
+//     licence requires (docs/legal/THIRD-PARTY.md). What a first Run needs is
+//     fetched ahead in parallel, and each piece is kept the moment it lands, so
+//     an interrupted download resumes instead of starting over.
+// Storage is best effort throughout: without it everything still works, from
+// memory, for the life of this worker.
+
+const nativeFetch = self.fetch.bind(self)
+
+/** Bytes downloaded so far, bytes known to be needed, and requests in flight. */
+const downloads = { loaded: 0, total: 0, pending: 0, onBytes: null }
+
+const DOWNLOAD_ATTEMPTS = 5
+/** A request silent this long is dropped and retried; under the shell's 45 s watchdog. */
+const DOWNLOAD_STALL_MS = 20_000
+
 /**
- * Reports the bytes CheerpJ downloads during a phase -- the boot, or the first
- * compile -- as download progress.
- *
- * The measured prefetch above is only the ~4 MB engine core. Booting then
- * pulls the Java 17 runtime itself, and the first compile pulls every platform
- * class ECJ touches -- tens of MB of module image, fetched lazily in ranged
- * chunks -- while the worker said nothing but "Starting the Java engine…" or
- * "Compiling your code…" with a seconds counter. On a slow school or phone
- * connection that silence outlasted the shell's stall watchdog, which failed a
- * download that was progressing fine. Each chunk now counts, so a moving byte
- * total is both what the student sees and what keeps the watchdog fed.
- *
- * cheerpOS.js calls the global fetch per chunk, so wrapping it is enough. The
- * count reads a clone, never the body CheerpJ consumes (a rebuilt Response
- * would lose `url`, which CheerpJ reads). Silent unless `gate` announced: a
- * warm start must not flash a bar. Returns the function that unwraps fetch.
+ * One GET, counted, retried on a network error, a stall or a 5xx. Resolves with
+ * the body as a Blob when `accept(response)`, otherwise with the unread response.
+ */
+async function download(url, init, accept, attempts = DOWNLOAD_ATTEMPTS) {
+  downloads.pending++
+  try {
+    for (let attempt = 1; ; attempt++) {
+      const abort = new AbortController()
+      let got = 0
+      let timer = 0
+      const watch = () => {
+        clearTimeout(timer)
+        const due = performance.now() + DOWNLOAD_STALL_MS
+        timer = setTimeout(() => {
+          // Fired late: this thread was busy running Java, not the network silent.
+          if (performance.now() - due > 1000) watch()
+          else abort.abort()
+        }, DOWNLOAD_STALL_MS)
+      }
+      try {
+        watch()
+        const response = await nativeFetch(url, { ...init, signal: abort.signal })
+        if (response.status >= 500) throw new Error(`${url} answered ${response.status}`)
+        if (!accept(response)) return { response, blob: null }
+        const parts = []
+        const reader = response.body.getReader()
+        for (;;) {
+          const { done, value } = await reader.read()
+          if (done) break
+          watch()
+          parts.push(value)
+          got += value.byteLength
+          downloads.loaded += value.byteLength
+          downloads.onBytes?.()
+        }
+        return { response, blob: new Blob(parts) }
+      } catch (error) {
+        downloads.loaded -= got
+        if (attempt >= attempts || navigator.onLine === false) throw error
+        await new Promise((resolve) => setTimeout(resolve, 500 * 2 ** (attempt - 1)))
+      } finally {
+        clearTimeout(timer)
+      }
+    }
+  } finally {
+    downloads.pending--
+  }
+}
+
+/** "bytes=a-b" -> [a, b] inclusive (b may be Infinity); null for anything else. */
+function parseRange(header) {
+  const m = /^bytes=(\d+)-(\d*)$/.exec(header || '')
+  return m ? [Number(m[1]), m[2] === '' ? Infinity : Number(m[2])] : null
+}
+
+/** The 206 a server would send for `body`, which holds bytes start..end of `total`. */
+function partialResponse(url, body, start, end, total, modified) {
+  const headers = { 'content-range': `bytes ${start}-${end}/${total}`, 'content-length': String(end - start + 1) }
+  if (modified) headers['last-modified'] = modified
+  const response = new Response(body, { status: 206, headers })
+  // CheerpJ reads `url`, which a constructed Response leaves empty.
+  Object.defineProperty(response, 'url', { value: url })
+  return response
+}
+
+/** url -> null, or the promise of `{ blob, modified }`; null inside when unusable. */
+const wholeFiles = new Map()
+
+function wholeFile(url) {
+  let file = wholeFiles.get(url)
+  if (!file) {
+    file = download(url, {}, (response) => {
+      const usable = response.status === 200 && !/text\/html/i.test(response.headers.get('content-type') || '')
+      if (usable) downloads.total += Number(response.headers.get('content-length')) || 0
+      return usable
+    }).then(({ response, blob }) => blob && { blob, modified: response.headers.get('last-modified') })
+    wholeFiles.set(url, file)
+    // A failed download is not remembered: the next read asks again.
+    file.catch(() => wholeFiles.set(url, null))
+  }
+  return file
+}
+
+async function readWholeFile(url, [start, wantedEnd], init) {
+  const file = await wholeFile(url)
+  // Missing, or not a file: let CheerpJ see the server's own answer.
+  if (!file) return nativeFetch(url, init)
+  const total = file.blob.size
+  if (start >= total) return new Response(null, { status: 416 })
+  const end = Math.min(wantedEnd, total - 1)
+  return partialResponse(url, file.blob.slice(start, end + 1), start, end, total, file.modified)
+}
+
+/* NOT named warsha-*: the service worker deletes every cache of that name it
+ * does not own (coi-serviceworker.js, prune). Bump the number to drop them all. */
+const RANGE_CACHE = 'cheerpj-ranges-1'
+/** Small enough to land (and be kept) often on a slow link, big enough not to be all round trips. */
+const PIECE_BYTES = 512 * 1024
+const PREFETCH_PARALLEL = 6
+/** The CDN's own max-age. The service worker keeps CheerpJ's loader just as long. */
+const PIECE_MAX_AGE_MS = 31_536_000_000
+
+/** url -> { total, modified, pieces: [{ start, end, read(): Promise<Blob | null> }] } */
+const rangeFiles = new Map()
+let rangeCache = null
+
+function rangeFile(url) {
+  let file = rangeFiles.get(url)
+  if (!file) rangeFiles.set(url, (file = { url, total: null, modified: '', pieces: [] }))
+  return file
+}
+
+const dropPiece = (file, piece) => {
+  file.pieces = file.pieces.filter((p) => p !== piece)
+}
+
+/** Lists the pieces earlier visits kept. Everything needed is in the key, so no body is opened. */
+async function openRangeCache() {
+  try {
+    const cache = await caches.open(RANGE_CACHE)
+    for (const name of await caches.keys()) {
+      if (name.startsWith('cheerpj-ranges-') && name !== RANGE_CACHE) await caches.delete(name)
+    }
+    for (const request of await cache.keys()) {
+      const key = new URL(request.url)
+      const q = key.searchParams
+      const [start, end, total, at] = ['start', 'end', 'total', 'at'].map((name) => Number(q.get(name)))
+      const modified = q.get('modified') || ''
+      key.search = ''
+      const file = rangeFile(key.href)
+      const sameFile = file.total === null || (file.total === total && file.modified === modified)
+      if (!sameFile || Date.now() - at > PIECE_MAX_AGE_MS) {
+        cache.delete(request).catch(() => {})
+        continue
+      }
+      file.total = total
+      file.modified = modified
+      const piece = { start, end }
+      let blob = null
+      piece.read = () =>
+        (blob ??= cache
+          .match(request)
+          .then((response) => response?.blob())
+          .then((body) => (body?.size === end - start + 1 ? body : null))
+          .catch(() => null))
+      file.pieces.push(piece)
+    }
+    rangeCache = cache
+  } catch {
+    // No Cache Storage (private mode, some webviews): memory only.
+  }
+}
+
+/** Downloads bytes start..end as one piece. `read()` gives null when the server had no such bytes. */
+function fetchPiece(file, start, end) {
+  const piece = { start, end, response: null }
+  const body = (async () => {
+    // no-store for the big file: ranges of one URL queue behind each other in the
+    // HTTP cache, which does not keep them anyway.
+    const { response, blob } = await download(
+      file.url,
+      { mode: 'cors', cache: file.url.endsWith('/modules') ? 'no-store' : 'default', headers: { Range: `bytes=${start}-${end}` } },
+      (r) => r.status === 206,
+    )
+    const total = blob && Number(/\/(\d+)$/.exec(response.headers.get('content-range') || '')?.[1])
+    if (!total || blob.size !== Math.min(end, total - 1) - start + 1) {
+      // A directory, a missing file: CheerpJ knows what to make of the answer.
+      piece.response = response
+      dropPiece(file, piece)
+      return null
+    }
+    const modified = response.headers.get('last-modified') || ''
+    if (file.total !== null && (file.total !== total || file.modified !== modified)) {
+      // Patched in place on the CDN: nothing kept from before may be mixed with it.
+      file.pieces = [piece]
+      for (const request of (await rangeCache?.keys()) ?? []) {
+        if (request.url.startsWith(file.url + '?')) await rangeCache.delete(request)
+      }
+    }
+    file.total = total
+    file.modified = modified
+    piece.end = start + blob.size - 1
+    const key = new URLSearchParams({ start, end: piece.end, total, modified, at: Date.now() })
+    rangeCache?.put(`${file.url}?${key}`, new Response(blob)).catch(() => {})
+    return blob
+  })()
+  body.catch(() => dropPiece(file, piece))
+  piece.read = () => body
+  file.pieces.push(piece)
+  return piece
+}
+
+const pieceAt = (file, at) => file.pieces.find((p) => p.start <= at && at <= p.end)
+
+/** The first run of bytes in start..end that no piece holds or is fetching, or null. */
+function firstGap(file, start, end) {
+  let at = start
+  while (at <= end) {
+    const piece = pieceAt(file, at)
+    if (!piece) {
+      const next = Math.min(...file.pieces.map((p) => p.start).filter((s) => s > at))
+      return [at, Math.min(end, next - 1)]
+    }
+    at = piece.end + 1
+  }
+  return null
+}
+
+async function readRange(url, [start, wantedEnd], init) {
+  await rangesReady
+  const file = rangeFile(url)
+  if (wantedEnd === Infinity) return nativeFetch(url, init)
+  if (file.total === null) {
+    // The first answer says how long the file is, or that it is not one.
+    const first = pieceAt(file, start) ?? fetchPiece(file, start, wantedEnd)
+    if (!(await first.read())) return first.response.clone()
+  }
+  if (start >= file.total) return new Response(null, { status: 416 })
+  const end = Math.min(wantedEnd, file.total - 1)
+  for (let gap = firstGap(file, start, end); gap; gap = firstGap(file, start, end)) fetchPiece(file, ...gap)
+  const parts = []
+  for (let at = start; at <= end; ) {
+    const from = at
+    const piece = pieceAt(file, from) ?? fetchPiece(file, from, end)
+    const to = Math.min(end, piece.end)
+    parts.push([piece, from - piece.start, to - piece.start + 1])
+    at = to + 1
+  }
+  const blobs = await Promise.all(parts.map(([piece]) => piece.read()))
+  const lost = parts.filter((_, i) => !blobs[i])
+  if (lost.length) {
+    // A kept piece the browser evicted or truncated: forget it and download it.
+    for (const [piece] of lost) dropPiece(file, piece)
+    return readRange(url, [start, wantedEnd], init)
+  }
+  const body = new Blob(parts.map(([, a, b], i) => blobs[i].slice(a, b)))
+  return partialResponse(url, body, start, end, file.total, file.modified)
+}
+
+/** Resolves once the pieces earlier visits kept are listed. */
+let rangesReady = null
+
+/** Downloads what a first Run reads and this browser does not already hold. */
+async function prefetchRanges(cdnBase) {
+  await rangesReady
+  const queue = []
+  for (const [name, ranges] of Object.entries(PREFETCH_RANGES)) {
+    const file = rangeFile(cdnBase + name)
+    for (const [from, to] of ranges) {
+      // The short files are not 128 KB long: a kept one is whole, whatever was asked for.
+      const last = Math.min(to, file.total ?? Infinity) - 1
+      for (let at = from; at <= last; at += PIECE_BYTES) {
+        const end = Math.min(at + PIECE_BYTES - 1, last)
+        const gap = firstGap(file, at, end)
+        if (!gap) continue
+        queue.push([file, at, end])
+        if (name.endsWith('/modules')) downloads.total += end - gap[0] + 1
+      }
+    }
+  }
+  const worker = async () => {
+    for (let job = queue.shift(); job; job = queue.shift()) {
+      // Asked again now: the JVM may have needed, and fetched, some of it first.
+      const [file, start, end] = job
+      const gap = firstGap(file, start, Math.min(end, (file.total ?? Infinity) - 1))
+      if (gap) await fetchPiece(file, ...gap).read().catch(() => {})
+    }
+  }
+  await Promise.all(Array.from({ length: PREFETCH_PARALLEL }, worker))
+}
+
+/** Installs the fetch CheerpJ sees and starts every download a first Run needs. */
+function startDownloads(cdnBase) {
+  rangesReady = openRangeCache()
+  // Only the /app/ mount is ours to read; see INTEGRATION.md on sub-path sites.
+  const jarUrl = (path) => new URL(path.replace(/^\/app\//, '/'), self.location.href).href
+  for (const path of [compilerJarPath, bootJarPath, junitJarPath, junitRunnerJarPath]) wholeFiles.set(jarUrl(path), null)
+
+  // cheerpOS.js calls the global fetch for every range, so replacing it is enough.
+  // Everything else, a program's own HTTP requests included, passes straight through.
+  self.fetch = (input, init) => {
+    const range = typeof input === 'string' ? parseRange(init?.headers?.Range) : null
+    if (range) {
+      const url = new URL(input, self.location.href).href
+      if (wholeFiles.has(url)) return readWholeFile(url, range, init)
+      if (url.startsWith(cdnBase)) return readRange(url, range, init)
+    }
+    return nativeFetch(input, init)
+  }
+
+  // JUnit's two jars wait until a project uses them. Failures surface when read.
+  wholeFile(jarUrl(bootJarPath)).catch(() => {})
+  wholeFile(jarUrl(compilerJarPath)).catch(() => {})
+  prefetchRanges(cdnBase).catch(() => {})
+}
+
+/**
+ * Fetches CheerpJ's own scripts and wasm into the HTTP cache, counted. Best
+ * effort: whatever fails here, the loader fetches for itself.
+ */
+async function prefetchEngine(cdnBase) {
+  await Promise.all(
+    ENGINE_ASSETS.map(async (asset) => {
+      downloads.total += asset.bytes
+      await download(cdnBase + asset.name, { cache: 'force-cache' }, (response) => response.ok, 2).catch(() => {})
+    }),
+  )
+}
+
+/**
+ * Reports downloaded bytes as a phase's progress -- the boot, or a compile that
+ * is still waiting for the compiler to arrive. Silent unless `gate` announced: a
+ * warm start must not flash a bar. Returns the function that stops it.
  *
  * Every chunk reports, so the shell's stall watchdog (app/src/runtime/
- * stallWatchdog.ts) restarts its window for as long as bytes arrive. While they
- * do, `downloadReport` is what is posted (the boot says `download`: 45 s from
- * the last chunk, so a dead link is still caught fast); a second without one
- * goes back to `phaseReport` (boot or compile: CPU work, minutes of budget).
+ * stallWatchdog.ts) restarts its window for as long as bytes arrive. When the
+ * downloads are done, a second later the report goes back to `phaseReport` (boot
+ * or compile: CPU work, minutes of budget); while one is pending it does not, so
+ * a dead link is still caught within `download`'s 45 s.
  */
-function reportDownloads(gate, phaseReport, expectedBytes, downloadReport = phaseReport) {
-  const original = self.fetch
-  let loaded = 0
+function reportDownloads(gate, phaseReport, downloadReport = phaseReport) {
+  const before = downloads.loaded
   let lastReport = 0
   let quiet = 0
-  let stopped = false
   const settle = () => {
     clearTimeout(quiet)
-    // No chunk for a second: what follows is the phase's own work, not a download.
     quiet = setTimeout(() => {
-      if (!stopped && gate.announced) post(phaseReport)
+      if (downloads.pending) settle()
+      else if (gate.announced) post(phaseReport)
     }, QUIET_MS)
   }
-  self.fetch = async (...args) => {
-    const response = await original(...args)
-    if (response.body && !stopped) {
-      const reader = response.clone().body.getReader()
-      ;(async () => {
-        try {
-          for (;;) {
-            const { done, value } = await reader.read()
-            // A chunk still streaming in after the phase ended belongs to the next one.
-            if (done || stopped) return
-            loaded += value.byteLength
-            const now = performance.now()
-            if (gate.announced && now - lastReport > 250) {
-              lastReport = now
-              // A floor, never a promise: past it the bar just keeps up with `loaded`.
-              post({ ...downloadReport, loaded, total: Math.max(expectedBytes, loaded) })
-            }
-            settle()
-          }
-        } catch {
-          // The real reader's error is CheerpJ's to report.
-        }
-      })()
-    }
-    return response
+  downloads.onBytes = () => {
+    settle()
+    const now = performance.now()
+    if (!gate.announced || now - lastReport < 250) return
+    lastReport = now
+    const loaded = downloads.loaded - before
+    // Never a promise: past what was expected the bar just keeps up with `loaded`.
+    post({ ...downloadReport, loaded, total: Math.max(downloads.total - before, loaded) })
   }
   return () => {
-    stopped = true
     clearTimeout(quiet)
-    self.fetch = original
+    downloads.onBytes = null
   }
 }
 
 /** How long without a downloaded chunk before a phase's progress says what it is doing again. */
 const QUIET_MS = 1000
 
-/* What a cold boot and a cold first compile download, measured for the PINNED
- * CheerpJ 4.3 / Java 17 runtime (fresh profile, a Scanner program): ~10.1 MB and
- * ~5.6 MB. Used as the floor of `total` so the status bar can show a percent, the
- * same way the C and C# workers floor theirs; a bigger download just runs past it. */
-const BOOT_DOWNLOAD_BYTES = 10_500_000
-const FIRST_COMPILE_DOWNLOAD_BYTES = 6_000_000
-
 async function boot(cdnBase) {
   const started = performance.now()
 
-  await Promise.all([prefetchEngine(cdnBase), repairFilesDb()])
-
-  // Gated like the download: cheerpjInit came back in 34-93ms on a warm cache
-  // and starting the prebuilt Server is similarly quick, so a bar that appears
-  // and vanishes inside 100ms would read as a glitch.
-  // (importScripts blocks this thread, so the timer can only fire once the
-  // loader is in and we are inside cheerpjInit.)
+  // Gated: a warm boot takes well under a second, so a bar that appears and
+  // vanishes would read as a glitch. The boot is a download as far as the
+  // student can tell ("Downloading Java") for as long as one is running.
   const bootReport = { type: 'progress', phase: 'boot', message: 'Starting the Java engine…' }
-  const bootGate = announceAfter(bootReport)
+  const downloadReport = { type: 'progress', phase: 'download', message: 'Downloading Java (one-time)…' }
+  const bootGate = announceAfter(() =>
+    downloads.pending ? { ...downloadReport, loaded: downloads.loaded, total: Math.max(downloads.total, downloads.loaded) } : bootReport,
+  )
+  const stopCounting = reportDownloads(bootGate, bootReport, downloadReport)
+
+  startDownloads(cdnBase)
+  await Promise.all([prefetchEngine(cdnBase), repairFilesDb()])
 
   // Classic script, on purpose and non-negotiably -- see the file header.
   importScripts(cdnBase + 'loader.js')
-  // The boot is a download as far as the student can tell ("Downloading Java").
-  const stopCounting = reportDownloads(bootGate, bootReport, BOOT_DOWNLOAD_BYTES, { type: 'progress', phase: 'download', message: 'Downloading Java (one-time)…' })
 
   await cheerpjInit({
     status: 'none',
     version: JAVA_VERSION,
-    preloadResources: PRELOAD_RESOURCES,
     natives: {
       Java_warsha_Bridge_readLine,
       Java_warsha_Bridge_writeOut,
@@ -693,63 +984,6 @@ function startServer() {
     return code
   })
 }
-
-/**
- * Streams the two large engine assets to report real byte progress, then leaves
- * them in the HTTP cache for cheerpjInit. Best effort: any failure here is
- * downgraded to an indeterminate message and cheerpjInit fetches them itself.
- */
-async function prefetchEngine(cdnBase) {
-  const label = 'Downloading Java engine (one-time)…'
-  const gate = announceAfter({ type: 'progress', phase: 'download', message: label })
-  try {
-    const responses = await Promise.all(
-      MEASURED_ASSETS.map((asset) => fetch(cdnBase + asset.name, { cache: 'force-cache' })),
-    )
-    if (responses.some((response) => !response.ok)) throw new Error('engine prefetch failed')
-
-    // Content-Length is not exposed cross-origin (see MEASURED_ASSETS), so the
-    // total comes from the pinned sizes. Dropped the moment reality disagrees,
-    // so the UI degrades to an indeterminate sweep rather than a bar that lies.
-    let total = MEASURED_ASSETS.reduce((sum, asset) => sum + asset.bytes, 0)
-
-    let loaded = 0
-    let lastReport = 0
-    const report = (force) => {
-      // Silent on a cache hit: if the download never got slow enough to be
-      // announced, it must not emit byte counts either.
-      if (!gate.announced) return
-      const now = performance.now()
-      if (!force && now - lastReport < 120) return
-      lastReport = now
-      post({ type: 'progress', phase: 'download', message: label, loaded, total })
-    }
-
-    await Promise.all(
-      responses.map(async (response) => {
-        // No body reader (very old browsers): just drain it.
-        if (!response.body) {
-          await response.arrayBuffer()
-          return
-        }
-        const reader = response.body.getReader()
-        for (;;) {
-          const { done, value } = await reader.read()
-          if (done) break
-          loaded += value.byteLength
-          if (total !== undefined && loaded > total) total = undefined
-          report(false)
-        }
-      }),
-    )
-    report(true)
-  } catch {
-    if (gate.announced) post({ type: 'progress', phase: 'download', message: label })
-  } finally {
-    gate.cancel()
-  }
-}
-
 
 /**
  * The background ECJ warm-up: one throwaway compile through the same resident
@@ -886,7 +1120,7 @@ async function compileAndRun({ runId, files, entryPath, debug }) {
   const compileGate = announceAfter(compileReport)
   // The first compile's downloads stay "Compiling your code", with bytes: in a run,
   // the shell reads a download as packages the program imports, which these are not.
-  const stopCounting = reportDownloads(compileGate, compileReport, FIRST_COMPILE_DOWNLOAD_BYTES)
+  const stopCounting = reportDownloads(compileGate, compileReport)
   const compileStarted = performance.now()
   sendCommand(`run\t${runId}\t${entryPath}`)
   let compileStatus
@@ -1010,7 +1244,7 @@ async function inBackground(wait) {
       if (stop) return
       const report = { type: 'progress', phase: 'compile', message: 'Compiling your code…' }
       const gate = announceAfter(report)
-      const stopCounting = reportDownloads(gate, report, FIRST_COMPILE_DOWNLOAD_BYTES)
+      const stopCounting = reportDownloads(gate, report)
       stop = () => {
         stopCounting()
         gate.cancel()
