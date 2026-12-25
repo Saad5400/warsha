@@ -618,7 +618,11 @@ if (typeof window === 'undefined') {
         if (shelled && !ahead) return isolate(shelled);
         const cached = shelled || (await fromKeep(r));
         if (!cached) {
-            const net = await fetch(request, { cache: 'no-store' });
+            // `no-cache`, not `no-store`: the server is still asked, but on a 304
+            // the HTTP cache's copy is used. A first visit runs before this worker
+            // controls the page, so whatever it downloaded is only there; no-store
+            // made the second visit download every runtime file again.
+            const net = await fetch(request, { cache: 'no-cache' });
             if (ahead) return isolate(net);
             const kept = keep(r, net);
             await kept.opened;

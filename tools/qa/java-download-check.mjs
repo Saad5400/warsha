@@ -4,6 +4,7 @@
  * checks the promises that makes, against real CheerpJ:
  *
  *   revisit   a second visit downloads none of the engine again
+ *   compiler  nor the compiler, once the service worker has taken over
  *   ranges    no ranged request ever reaches our own host, which may not support them
  *   resume    a visit cut off mid-download does not start over
  *   dropped   a connection lost mid-download picks up by itself when it returns
@@ -20,6 +21,7 @@
  */
 import { chromium } from 'playwright-core'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { createServer, request as httpRequest } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { deflateRawSync } from 'node:zlib'
@@ -37,7 +39,7 @@ const check = (name, ok, detail = '') => {
   console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? ' :: ' + detail : ''}`)
 }
 
-const projectUrl = (marker) => {
+const projectUrl = (marker, base) => {
   const source = `import java.util.Scanner;
 
 public class Main {
@@ -47,7 +49,7 @@ public class Main {
 }
 `
   const payload = { v: 1, n: marker, e: 'Main.java', f: [['Main.java', source]], d: [] }
-  return `${BASE}#share=${deflateRawSync(Buffer.from(JSON.stringify(payload))).toString('base64url')}`
+  return `${base}#share=${deflateRawSync(Buffer.from(JSON.stringify(payload))).toString('base64url')}`
 }
 
 async function visit(dir, { serviceWorkers = 'block' } = {}) {
@@ -64,8 +66,8 @@ async function visit(dir, { serviceWorkers = 'block' } = {}) {
   return { ctx, page, requests, runtime }
 }
 
-async function open(page, marker) {
-  await page.goto(projectUrl(marker), { waitUntil: 'load' })
+async function open(page, marker, base = BASE) {
+  await page.goto(projectUrl(marker, base), { waitUntil: 'load' })
   await page.waitForFunction((m) => document.querySelector('.cm-content')?.textContent?.includes(m), marker, { timeout: 60000 })
 }
 
@@ -101,6 +103,41 @@ const scenarios = {
     check('revisit: Java runs on a second visit', await run(second.page, 'SECOND'))
     check('revisit: a second visit downloads none of the runtime', second.runtime().length === 0, second.runtime().map((r) => r.range).join(', '))
     await second.ctx.close()
+  },
+
+  async compiler(dir) {
+    // As production serves it: with the isolation headers a first visit is not
+    // reloaded under the service worker, and on a real network that worker is
+    // still installing when Java starts. So the jar is only in the HTTP cache when
+    // the worker is first asked for it. Counted at the server.
+    let sent = 0
+    const front = createServer(async (req, res) => {
+      if (req.url === '/icon-512.png') await new Promise((resolve) => setTimeout(resolve, 8000)) // install waits for it
+      const up = httpRequest(new URL(req.url, BASE), { headers: { ...req.headers, host: new URL(BASE).host } }, (r) => {
+        res.writeHead(r.statusCode, { ...r.headers, 'cache-control': 'no-cache', 'cross-origin-opener-policy': 'same-origin', 'cross-origin-embedder-policy': 'require-corp' })
+        if (req.url.startsWith('/ecj.jar')) r.on('data', (chunk) => (sent += chunk.length))
+        r.pipe(res)
+      })
+      up.on('error', () => res.destroy())
+      req.pipe(up)
+    })
+    await new Promise((resolve) => front.listen(0, '127.0.0.1', resolve))
+    const origin = `http://127.0.0.1:${front.address().port}/`
+    try {
+      const downloaded = []
+      for (const marker of ['EARLY', 'LATER']) {
+        sent = 0
+        const { ctx, page } = await visit(dir, { serviceWorkers: 'allow' })
+        await open(page, marker, origin)
+        check(`compiler: Java runs (${marker.toLowerCase()} visit)`, await run(page, marker))
+        downloaded.push(sent)
+        await ctx.close()
+      }
+      check('compiler: a second visit does not download it again', downloaded[0] > 3e6 && downloaded[1] < 10_000, `${downloaded.join(' then ')} bytes`)
+    } finally {
+      front.closeAllConnections()
+      front.close()
+    }
   },
 
   async resume(dir) {
