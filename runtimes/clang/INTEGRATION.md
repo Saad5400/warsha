@@ -117,11 +117,12 @@ debug run's instrumented build (the syntax pass shows them).
 
 ## Known follow-ups
 
-- **Self-host the toolchain (M3).** Fetch `@wasmer/sdk`, the WASI shim, and the
-  `clang/clang` `.webc` at build time and serve them same-origin (like `ecj.jar` /
-  `warsha-dotnet/`). Removes the CDN dependency and is what makes C work **offline**
-  (the service worker only caches same-origin + the two runtime CDNs, so the current
-  unpkg loads are not cached). Self-hosting does *not* change compile time.
+- **Where the toolchain comes from.** `@wasmer/sdk` and the WASI shim are jsDelivr npm
+  URLs. The `clang/clang` `.webc` is ours: gzipped (111 MB → 34 MB) in 4 MiB parts on the
+  repository's `engines` branch, served by jsDelivr, pinned by commit and SHA-256
+  (`TOOLCHAIN` in `src/clang.worker.js`), with the Wasmer registry as the fallback. Parts
+  that small are kept by the browser from the first visit; the 111 MB original was not,
+  so it was downloaded twice.
 - **QA.** A `verify-c.mjs` (peer of `verify-csharp.mjs`) driving the built app: Run →
   output, interactive `scanf`, compile error → stderr + exit 1, Stop → respawn.
 - **C++ is deferred**, gated on a precompiled-header path — see `M0-FINDINGS.md`.

@@ -122,7 +122,8 @@ const scenarios = {
       req.pipe(up)
     })
     await new Promise((resolve) => front.listen(0, '127.0.0.1', resolve))
-    const origin = `http://127.0.0.1:${front.address().port}/`
+    // `localhost`, where the worker leaves jsDelivr's copy of the jar alone and asks us.
+    const origin = `http://localhost:${front.address().port}/`
     try {
       const downloaded = []
       for (const marker of ['EARLY', 'LATER']) {

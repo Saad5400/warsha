@@ -483,7 +483,7 @@ function anchorRelativePaths() {
 // So the worker's fetch answers ranged reads itself:
 //   - our jars are fetched whole, once, and every range is cut from that copy.
 //     A plain GET also lets the service worker keep them, and needs no Range
-//     support from the host.
+//     support from the host. They come from a CDN when it has them (MIRRORED).
 //   - the runtime's ranges are kept as pieces in Cache Storage: in the
 //     student's own browser, still downloaded from CheerpJ's CDN, which its
 //     licence requires (docs/legal/THIRD-PARTY.md). What a first Run needs is
@@ -576,17 +576,56 @@ function partialResponse(url, body, start, end, total, modified) {
   return response
 }
 
+/* Our jars on jsDelivr, which has servers near students; ours is in Germany. The
+ * same bytes, from the repository's `engines` branch: pinned by commit, checked by
+ * hash, and only ever a shortcut -- whatever goes wrong there, our own copy is
+ * fetched. Bump together with fetch-compiler.sh, which fails the build otherwise. */
+const MIRROR_BASE = 'https://cdn.jsdelivr.net/gh/Saad5400/warsha@19edc3d524a08478d1755741295188ed10ad2f56/java/'
+const MIRRORED = {
+  '/ecj.jar': {
+    name: 'ecj-3.46.0.bin', bytes: 3370586,
+    sha256: 'd0d43f8e2d7003e5efed612e2cbb5f01870043397d8f1bbe536fd9128f4fcbf7',
+  },
+  '/junit.jar': {
+    name: 'junit-platform-console-standalone-1.11.4.bin', bytes: 2809597,
+    sha256: 'b016ef6b1c3454d6d7c2c88ce081dabf289699686af6622d6e4e2e1b54b4a2fc',
+  },
+}
+
+/** The mirror's copy of one of our jars, or null when there is none or it cannot be trusted. */
+async function mirroredFile(url) {
+  const { origin, hostname, pathname } = new URL(url)
+  const copy = MIRRORED[pathname]
+  // `localhost` is the native apps: their jars are already on the device.
+  if (!copy || origin !== self.location.origin || hostname === 'localhost') return null
+  downloads.total += copy.bytes
+  try {
+    const { blob } = await download(MIRROR_BASE + copy.name, {}, (response) => response.ok, 1)
+    const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', await blob.arrayBuffer()))
+    if (Array.from(hash, (byte) => byte.toString(16).padStart(2, '0')).join('') === copy.sha256) return { blob, modified: null }
+  } catch {
+    // Unreachable, blocked or refused: our own copy is next.
+  }
+  downloads.total -= copy.bytes
+  return null
+}
+
 /** url -> null, or the promise of `{ blob, modified }`; null inside when unusable. */
 const wholeFiles = new Map()
+
+async function ownFile(url, attempts) {
+  const { response, blob } = await download(url, {}, (response) => {
+    const usable = response.status === 200 && !/text\/html/i.test(response.headers.get('content-type') || '')
+    if (usable) downloads.total += Number(response.headers.get('content-length')) || 0
+    return usable
+  }, attempts)
+  return blob && { blob, modified: response.headers.get('last-modified') }
+}
 
 function wholeFile(url, attempts) {
   let file = wholeFiles.get(url)
   if (!file) {
-    file = download(url, {}, (response) => {
-      const usable = response.status === 200 && !/text\/html/i.test(response.headers.get('content-type') || '')
-      if (usable) downloads.total += Number(response.headers.get('content-length')) || 0
-      return usable
-    }, attempts).then(({ response, blob }) => blob && { blob, modified: response.headers.get('last-modified') })
+    file = mirroredFile(url).then((copy) => copy || ownFile(url, attempts))
     wholeFiles.set(url, file)
     // A failed download is not remembered: the next read asks again.
     file.catch(() => wholeFiles.set(url, null))

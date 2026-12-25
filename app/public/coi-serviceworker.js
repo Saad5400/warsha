@@ -119,9 +119,10 @@ if (typeof window === 'undefined') {
     //                  hash is IN the URL. Served from the cache without asking.
     //                    same-origin /assets/ (Vite content-hashes every name)
     //                    Pyodide        cdn.jsdelivr.net/pyodide/v<x.y.z>/…
-    //                    the C engine's JS  unpkg.com/<pkg>@<exact x.y.z>/… (a
-    //                                   bare or ranged version is a redirect to
-    //                                   whatever is latest, so it is not here)
+    //                    the C engine's JS  cdn.jsdelivr.net/npm/<pkg>@<exact x.y.z>/…
+    //                                   (a bare or ranged version is whatever is
+    //                                   latest, so it is not here)
+    //                    engine files we mirror  cdn.jsdelivr.net/gh/Saad5400/warsha@<commit>/…
     //                    the C toolchain cdn.wasmer.io/webcimages/<sha256>.webc
     //   'declared'   — cross-origin, version in the path but not a full one:
     //                  CheerpJ's cjrtnc.leaningtech.com/4.3/ may be patched in
@@ -148,7 +149,8 @@ if (typeof window === 'undefined') {
     // served, as is, to the next build's bundle.
     const IMMUTABLE_HOSTS = [
         /^https:\/\/cdn\.jsdelivr\.net\/pyodide\/v\d+\.\d+\.\d+[^/]*\//,
-        /^https:\/\/unpkg\.com\/(@[^/]+\/)?[^/@]+@\d+\.\d+\.\d+[^/]*\//,
+        /^https:\/\/cdn\.jsdelivr\.net\/npm\/(@[^/]+\/)?[^/@]+@\d+\.\d+\.\d+[^/]*\//,
+        /^https:\/\/cdn\.jsdelivr\.net\/gh\/Saad5400\/warsha@[0-9a-f]{40}\//,
         /^https:\/\/cdn\.wasmer\.io\/webcimages\/[0-9a-f]{64}\.webc$/,
     ];
     const DECLARED_HOSTS = [

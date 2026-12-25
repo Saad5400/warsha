@@ -194,7 +194,7 @@ a real Vite build and a real dev server.
   `vite.config.ts`, plus `index.html`, the manifest and the icons. Its `fetch` handler is cache-first
   only for URLs whose bytes cannot change — Vite's content-hashed `/assets/` and the version-pinned
   runtime URLs (`cdn.jsdelivr.net/pyodide/v…/`, `cjrtnc.leaningtech.com/<v>/`, exact-version
-  `unpkg.com` packages, content-addressed `cdn.wasmer.io/webcimages/<sha256>.webc`; CheerpJ's
+  `cdn.jsdelivr.net/npm/` packages, our `engines` branch at `cdn.jsdelivr.net/gh/Saad5400/warsha@<commit>/`; CheerpJ's
   `4.3/` path can be patched in place, so its own declared `max-age` is honoured instead) — and
   **revalidates** every other same-origin file (the unhashed `public/` runtimes: the engine workers,
   `warsha-dotnet/**`, `warsha-esbuild.wasm`, the framework JSON, icons) with a conditional request,

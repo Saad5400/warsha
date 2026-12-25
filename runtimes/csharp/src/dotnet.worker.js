@@ -207,15 +207,18 @@ async function boot() {
 
   // Hand Roslyn its reference assemblies (already in the browser cache from boot).
   self.postMessage({ type: 'progress', phase: 'compile', message: 'Preparing the C# compiler…' })
-  for (const dll of REF_DLLS) {
-    try {
-      const r = await fetch(`./_framework/${dll}`)
-      if (r.ok) exports.Runner.AddReference(new Uint8Array(await r.arrayBuffer()))
-      else self.postMessage({ type: 'stderr', text: `[warsha] missing reference ${dll} (${r.status})\n` })
-    } catch (e) {
-      self.postMessage({ type: 'stderr', text: `[warsha] failed reference ${dll}: ${e}\n` })
-    }
-  }
+  // Fetched together: each is at least a round trip to ask whether it changed, and
+  // one after another those added up to most of this phase.
+  const references = REF_DLLS.map(async (dll) => {
+    const r = await fetch(`./_framework/${dll}`)
+    return { status: r.status, bytes: r.ok ? new Uint8Array(await r.arrayBuffer()) : null }
+  })
+  const settled = await Promise.allSettled(references)
+  settled.forEach(({ value, reason }, i) => {
+    if (value?.bytes) exports.Runner.AddReference(value.bytes)
+    else if (value) self.postMessage({ type: 'stderr', text: `[warsha] missing reference ${REF_DLLS[i]} (${value.status})\n` })
+    else self.postMessage({ type: 'stderr', text: `[warsha] failed reference ${REF_DLLS[i]}: ${reason}\n` })
+  })
 
   // The harness assembly itself, referenced only by debug compilations (the
   // probes call __Warsha.Dbg in it). Missing → debug runs degrade to plain runs.

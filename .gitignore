@@ -1,5 +1,7 @@
-# Never commit compiler/runtime binaries — licensing (see docs/legal/THIRD-PARTY.md).
-# Oracle JDK jars are NOT redistributable; use Temurin tools.jar or ecj, fetched at runtime.
+# Compiler/runtime binaries stay out of this branch. The ones whose licence allows
+# redistribution (ECJ, JUnit, clang) are on the `engines` branch, which jsDelivr serves
+# to students. CheerpJ and Oracle JDK jars are NOT redistributable: never commit those
+# anywhere (see docs/legal/THIRD-PARTY.md).
 *.jar
 
 node_modules/

@@ -47,7 +47,7 @@
  *   [5] request id · [6] request ref
  *   bytes 32.. breakpoint JSON: [{ path, line }]
  */
-import { init, Wasmer, Directory } from 'https://unpkg.com/@wasmer/sdk@0.10.0/dist/index.mjs'
+import { init, Wasmer, Directory } from 'https://cdn.jsdelivr.net/npm/@wasmer/sdk@0.10.0/dist/index.mjs'
 import {
   WASI,
   Fd,
@@ -55,7 +55,7 @@ import {
   Directory as WasiDirectory,
   PreopenDirectory,
   wasi as wasiDefs,
-} from 'https://unpkg.com/@bjorn3/browser_wasi_shim@0.4.2/dist/index.js'
+} from 'https://cdn.jsdelivr.net/npm/@bjorn3/browser_wasi_shim@0.4.2/dist/index.js'
 
 // --- stdin shared-memory protocol (identical layout to the Python/C# workers) ---
 // ctrl[0]: 0 = no data (worker parks), 1 = line ready, 2 = EOF
@@ -808,13 +808,109 @@ async function compileForDebug(files) {
 
 // --- boot -------------------------------------------------------------------------
 
-// M0: ~30 MB compressed toolchain download. Floor for the byte counter until the SDK
-// exposes a real total; refined in a later pass.
-const EXPECTED_TOTAL_BYTES = 30_000_000
+/* The clang/clang package (0.160000.1). Wasmer's CDN serves it as one uncompressed
+ * 111 MB file, too big for the browser's HTTP cache: a first visit, which the service
+ * worker does not control yet, threw it away, and the second downloaded it all again.
+ * So the same package comes gzipped (34 MB) in 4 MiB parts from jsDelivr, off the
+ * repository's `engines` branch: pinned by commit, each part checked by hash, fetched
+ * in parallel, and small enough that the browser keeps every one that landed. */
+const TOOLCHAIN = {
+  base: 'https://cdn.jsdelivr.net/gh/Saad5400/warsha@19edc3d524a08478d1755741295188ed10ad2f56/clang/clang-16.gz.',
+  gzipBytes: 33748814,
+  parts: [
+    'ac2025a444d26496c7b5f688276ea9a67fda23f3435887aa547db26e52ec39e8',
+    'd548146e360e6d59ce03e38b83cf5c5b387c952aca13b6ea0d1a1c957ad7682d',
+    'bd2a13c2a704d15fb2a5c48dd1ce93fd7e7c071401adc19ea1c5f4445cedf202',
+    'ad80e2e9fa3b6acde660c5875a10f1270c8a823c90797d420bc29a0b098dde77',
+    'c15f5b12d9b8da8eaa38004528521aa8fbdf532e5d1ded5c362465b59a0e83cc',
+    '3600d08543e1248bc4b6814eff1bb4e240a65dc211c81f6b03b9b780f199498f',
+    '1d7019737f01a37f2dfd1090a1e3180a3eecabd7373ad62c62a845f4ec237fef',
+    '4409469048ee98b49e16eba3b8d343b2ddbaca0699ae0cc4789dbc53bc2fff97',
+    '7cfd03c8f02c7a0fbf41e22a7534189c40dd06feace6dd63a547477d01ce3b0c',
+  ],
+  /** The original, which earlier versions left in the service worker's cache. */
+  webc: 'https://cdn.wasmer.io/webcimages/c127b7bfc0041d02c94045f40be7fb4b3eeb98cede25fad96261b7b90a82f405.webc',
+  webcBytes: 110713421,
+}
+const PART_ATTEMPTS = 4
+/** A part silent this long is dropped and asked for again; under the shell's 45 s watchdog. */
+const PART_STALL_MS = 15_000
+/** Floor of the byte counter when the package comes from the Wasmer registry instead. */
+const REGISTRY_BYTES = TOOLCHAIN.webcBytes
 const DOWNLOAD_MESSAGE = 'Downloading C toolchain (clang, one-time)…'
 
 let bytesLoaded = 0
 let lastProgressAt = 0
+
+function reportBytes(count, total) {
+  bytesLoaded += count
+  const now = performance.now()
+  if (now - lastProgressAt <= 100) return
+  lastProgressAt = now
+  self.postMessage({
+    type: 'progress', phase: 'download', message: DOWNLOAD_MESSAGE,
+    loaded: bytesLoaded, total: Math.max(total, bytesLoaded),
+  })
+}
+
+/** One verified part of the package. Asks again after a drop, a stall or a bad body. */
+async function fetchPart(index) {
+  const url = `${TOOLCHAIN.base}${String(index).padStart(2, '0')}.bin`
+  for (let attempt = 1; ; attempt++) {
+    const abort = new AbortController()
+    let timer = 0
+    let got = 0
+    const watch = () => {
+      clearTimeout(timer)
+      timer = setTimeout(() => abort.abort(), PART_STALL_MS)
+    }
+    try {
+      watch()
+      // A copy the browser kept but that fails its check must not be read twice.
+      const response = await fetch(url, { signal: abort.signal, cache: attempt > 1 ? 'reload' : 'default' })
+      if (!response.ok) throw new Error(`${url} answered ${response.status}`)
+      const chunks = []
+      const reader = response.body.getReader()
+      for (;;) {
+        const { done, value } = await reader.read()
+        if (done) break
+        watch()
+        chunks.push(value)
+        got += value.byteLength
+        reportBytes(value.byteLength, TOOLCHAIN.gzipBytes)
+      }
+      const bytes = new Uint8Array(await new Blob(chunks).arrayBuffer())
+      const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))
+      if (Array.from(hash, (byte) => byte.toString(16).padStart(2, '0')).join('') !== TOOLCHAIN.parts[index]) throw new Error(`${url} is not the pinned file`)
+      return bytes
+    } catch (error) {
+      bytesLoaded -= got
+      if (attempt >= PART_ATTEMPTS) throw error
+      await new Promise((resolve) => setTimeout(resolve, 500 * 2 ** (attempt - 1)))
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+}
+
+/** The package's bytes: the copy an earlier version kept, or the parts, unpacked as they land. */
+async function toolchainBytes() {
+  const kept = await caches.open('warsha-keep').then((cache) => cache.match(TOOLCHAIN.webc)).catch(() => undefined)
+  if (kept) {
+    const bytes = new Uint8Array(await kept.arrayBuffer())
+    if (bytes.byteLength === TOOLCHAIN.webcBytes) return bytes
+  }
+  const parts = TOOLCHAIN.parts.map((_, index) => fetchPart(index))
+  for (const part of parts) part.catch(() => {}) // the first failure is reported below, once
+  let next = 0
+  const gzip = new ReadableStream({
+    async pull(controller) {
+      if (next === parts.length) controller.close()
+      else controller.enqueue(await parts[next++])
+    },
+  })
+  return new Uint8Array(await new Response(gzip.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer())
+}
 
 /** `cache`: a fetch cache mode forced on every request (the retry's 'reload'), or undefined. */
 function installFetchProgress(cache) {
@@ -828,15 +924,7 @@ function installFetchProgress(cache) {
         async pull(controller) {
           const { done, value } = await reader.read()
           if (done) { controller.close(); return }
-          bytesLoaded += value.byteLength
-          const now = performance.now()
-          if (now - lastProgressAt > 100) {
-            lastProgressAt = now
-            self.postMessage({
-              type: 'progress', phase: 'download', message: DOWNLOAD_MESSAGE,
-              loaded: bytesLoaded, total: Math.max(EXPECTED_TOTAL_BYTES, bytesLoaded),
-            })
-          }
+          reportBytes(value.byteLength, REGISTRY_BYTES)
           controller.enqueue(value)
         },
         cancel: (reason) => reader.cancel(reason),
@@ -850,9 +938,10 @@ function installFetchProgress(cache) {
 }
 
 /**
- * The clang package, downloaded once more if the first body read breaks.
+ * The clang package: our pinned parts, or, when they cannot be had, Wasmer's own
+ * registry -- downloaded once more there if the first body read breaks.
  *
- * A Stop in the middle of the ~30 MB download terminates this worker mid-body,
+ * A Stop in the middle of the registry's 111 MB download terminates this worker mid-body,
  * and the browser's HTTP cache can keep the truncated entry. The next boot's
  * download then failed inside the Wasmer SDK with "Could not retrieve response
  * body" and the student read "Warsha could not start C" (reproduced by
@@ -861,6 +950,12 @@ function installFetchProgress(cache) {
  * second failure, is a real error and is reported as one.
  */
 async function fetchToolchain() {
+  try {
+    return await Wasmer.fromFile(await toolchainBytes())
+  } catch (e) {
+    console.warn('[warsha c] pinned toolchain unavailable, asking the Wasmer registry:', e)
+    bytesLoaded = 0
+  }
   for (let attempt = 0; ; attempt++) {
     const restoreFetch = installFetchProgress(attempt ? 'reload' : undefined)
     try {

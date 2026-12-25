@@ -112,7 +112,7 @@ const PROGRAMS = {
       'using System;\nclass Program {\n  static void Main() {\n    Console.WriteLine("before the crash");\n    throw new InvalidOperationException("boom");\n  }\n}\n',
   },
   c: {
-    lang: 'C(?!#)', template: 'C (empty)', cdn: /unpkg\.com|wasmer|registry/,
+    lang: 'C(?!#)', template: 'C (empty)', cdn: /cdn\.jsdelivr\.net|wasmer|registry/,
     hello: '#include <stdio.h>\nint main(void) {\n  printf("Hello from Warsha\\n");\n  return 0;\n}\n',
     prints:
       // clock() needs WASI's emulated process clocks, so a plain counted spin between lines.

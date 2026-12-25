@@ -48,6 +48,11 @@ dest_dir="$(cd "$dest_dir" && pwd)"
 # fetch <file name> <sha256> <url> <what>
 fetch() {
   local DEST="$dest_dir/$1" SHA256="$2" URL="$3"
+  # The worker prefers a CDN copy it checks against its own pin (MIRRORED).
+  grep -q "$SHA256" "$here/src/jvm.worker.js" || {
+    echo "$1: jvm.worker.js pins another version of it; update MIRRORED there and the engines branch" >&2
+    exit 1
+  }
   if [ -f "$DEST" ] && [ "$("${sha[@]}" "$DEST" | cut -d' ' -f1)" = "$SHA256" ]; then
     echo "$1 already present and verified: $DEST"
     return 0
