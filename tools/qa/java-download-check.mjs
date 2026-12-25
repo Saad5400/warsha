@@ -6,6 +6,7 @@
  *   revisit   a second visit downloads none of the engine again
  *   ranges    no ranged request ever reaches our own host, which may not support them
  *   resume    a visit cut off mid-download does not start over
+ *   dropped   a connection lost mid-download picks up by itself when it returns
  *   flaky     a failed piece is retried, and Java still runs
  *   patched   a runtime changed in place on the CDN drops every piece kept from before
  *   offline   after a visit under the service worker, Java runs with no network
@@ -118,6 +119,22 @@ const scenarios = {
     const again = kept.filter((k) => second.runtime().some((r) => r.range === `bytes=${k.get('start')}-${k.get('end')}`))
     check('resume: what was kept is not downloaded again', again.length === 0, `${again.length} of ${kept.length}`)
     await second.ctx.close()
+  },
+
+  async dropped(dir) {
+    const { ctx, page } = await visit(dir)
+    let down = false
+    let refused = 0
+    await ctx.route('**/lib/modules', (route) => {
+      if (down) return refused++, route.abort('internetdisconnected')
+      return route.continue()
+    })
+    await open(page, 'DROPPED')
+    for (let i = 0; i < 60 && (await keptPieces(page)).length < 3; i++) await page.waitForTimeout(50)
+    down = true
+    setTimeout(() => (down = false), 20_000) // longer than five quick retries
+    check('dropped: Java runs after the connection was gone for 20 s', (await run(page, 'DROPPED')) && refused > 0, `${refused} refused`)
+    await ctx.close()
   },
 
   async flaky(dir) {

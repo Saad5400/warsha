@@ -498,6 +498,11 @@ const nativeFetch = self.fetch.bind(self)
 const downloads = { loaded: 0, total: 0, pending: 0, onBytes: null }
 
 const DOWNLOAD_ATTEMPTS = 5
+/** For what Java cannot start without: keep asking, so a dropped connection resumes by
+ * itself. Giving up would leave CheerpJ hung on a missing piece, silently; while this
+ * waits, no bytes arrive and the shell's watchdog shows the network failure card. */
+const UNTIL_IT_ARRIVES = Infinity
+const RETRY_MAX_MS = 8000
 /** A request silent this long is dropped and retried; under the shell's 45 s watchdog. */
 const DOWNLOAD_STALL_MS = 20_000
 
@@ -540,8 +545,12 @@ async function download(url, init, accept, attempts = DOWNLOAD_ATTEMPTS) {
         return { response, blob: new Blob(parts) }
       } catch (error) {
         downloads.loaded -= got
-        if (attempt >= attempts || navigator.onLine === false) throw error
-        await new Promise((resolve) => setTimeout(resolve, 500 * 2 ** (attempt - 1)))
+        const offline = navigator.onLine === false
+        if (attempt >= attempts || (offline && attempts !== UNTIL_IT_ARRIVES)) throw error
+        await new Promise((resolve) => {
+          setTimeout(resolve, Math.min(RETRY_MAX_MS, 500 * 2 ** (attempt - 1)))
+          if (offline) self.addEventListener('online', resolve, { once: true })
+        })
       } finally {
         clearTimeout(timer)
       }
@@ -570,14 +579,14 @@ function partialResponse(url, body, start, end, total, modified) {
 /** url -> null, or the promise of `{ blob, modified }`; null inside when unusable. */
 const wholeFiles = new Map()
 
-function wholeFile(url) {
+function wholeFile(url, attempts) {
   let file = wholeFiles.get(url)
   if (!file) {
     file = download(url, {}, (response) => {
       const usable = response.status === 200 && !/text\/html/i.test(response.headers.get('content-type') || '')
       if (usable) downloads.total += Number(response.headers.get('content-length')) || 0
       return usable
-    }).then(({ response, blob }) => blob && { blob, modified: response.headers.get('last-modified') })
+    }, attempts).then(({ response, blob }) => blob && { blob, modified: response.headers.get('last-modified') })
     wholeFiles.set(url, file)
     // A failed download is not remembered: the next read asks again.
     file.catch(() => wholeFiles.set(url, null))
@@ -659,12 +668,14 @@ async function openRangeCache() {
 function fetchPiece(file, start, end) {
   const piece = { start, end, response: null }
   const body = (async () => {
+    const isRuntime = file.url.endsWith('/modules')
     // no-store for the big file: ranges of one URL queue behind each other in the
     // HTTP cache, which does not keep them anyway.
     const { response, blob } = await download(
       file.url,
-      { mode: 'cors', cache: file.url.endsWith('/modules') ? 'no-store' : 'default', headers: { Range: `bytes=${start}-${end}` } },
+      { mode: 'cors', cache: isRuntime ? 'no-store' : 'default', headers: { Range: `bytes=${start}-${end}` } },
       (r) => r.status === 206,
+      isRuntime ? UNTIL_IT_ARRIVES : DOWNLOAD_ATTEMPTS,
     )
     const total = blob && Number(/\/(\d+)$/.exec(response.headers.get('content-range') || '')?.[1])
     if (!total || blob.size !== Math.min(end, total - 1) - start + 1) {
@@ -793,8 +804,8 @@ function startDownloads(cdnBase) {
   }
 
   // JUnit's two jars wait until a project uses them. Failures surface when read.
-  wholeFile(jarUrl(bootJarPath)).catch(() => {})
-  wholeFile(jarUrl(compilerJarPath)).catch(() => {})
+  wholeFile(jarUrl(bootJarPath), UNTIL_IT_ARRIVES).catch(() => {})
+  wholeFile(jarUrl(compilerJarPath), UNTIL_IT_ARRIVES).catch(() => {})
   prefetchRanges(cdnBase).catch(() => {})
 }
 

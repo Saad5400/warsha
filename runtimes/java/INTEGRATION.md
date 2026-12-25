@@ -26,7 +26,9 @@ Two things made Java slow on a phone, both measured on the live site:
   as the licence requires. `PREFETCH_RANGES` lists what a first Run reads; it is
   fetched six 512 KB pieces at a time, and each is kept as it lands, so a
   cut-off visit resumes.
-- A request silent for 20 s, or failing, is retried. A runtime whose size or
+- A request silent for 20 s, or failing, is retried; for the runtime, `ecj.jar` and
+  `warsha-boot.jar`, until it arrives, so a dropped connection resumes by itself. The
+  shell's stall watchdog still shows the network failure card after 45 s without bytes. A runtime whose size or
   `Last-Modified` changed drops every piece kept from before it.
 - Progress is real: `total` is what is still missing, not a measured floor.
 
