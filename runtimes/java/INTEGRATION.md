@@ -1,11 +1,31 @@
 # Integrating the Java runtime into the app
 
 `runtimes/java` is the production Java engine for Warsha: CheerpJ 4.3 (a WASM
-**Java 17** JVM) plus ECJ 3.46.0 as the compiler, in a **classic** Web Worker,
-implementing the app's `Runtime` contract. No server; the app's bundler consumes
-the TypeScript source directly. Two assets are produced at build time and never
-committed: `ecj.jar` (fetched) and `warsha-boot.jar` (compiled — this one needs
-a JDK 17+ on the build machine, see §"2026-08-06: Java 17").
+**Java 17** JVM) in a **classic** Web Worker, plus ECJ 3.46.0 as the compiler, as
+WebAssembly in a second one, implementing the app's `Runtime` contract. No server;
+the app's bundler consumes the TypeScript source directly. The assets are produced
+at build time and never committed: `java-compiler.bin`, `java-compiler-more.bin`,
+`ecj.jar` and `junit.jar` (fetched), and `warsha-boot.jar` (compiled — this one
+needs a JDK 17+ on the build machine, see §"2026-08-06: Java 17").
+
+## 2026-12-26: ECJ as WebAssembly, first visit ~15 s -> ~3 s
+
+11 s of a first visit was CheerpJ loading ECJ's own classes. ECJ now runs as
+WebAssembly ([`compiler/`](compiler/README.md)) in a second instance of
+`jvm.worker.js` (`init-compiler`), started together with the JVM:
+
+- `JavaCompiler` (`javaCompiler.ts`) compiles in the browser while the JVM boots, and
+  hands the class files over with the Run (`program`). The worker writes them as one
+  `/str/` file; `Server`'s `launch` command reads it, and `Program.newLoader` defines
+  the classes from memory. CheerpJ's file system is not involved.
+- Files and messages are byte for byte those of `ecj.jar`, which stays as the **spare**:
+  used when the browser has no WebAssembly GC, the project has a `module-info.java`, or
+  the compiler cannot be loaded or fails. Everything below about ECJ's cold start and
+  the compile-reuse cache is about that path.
+- A debug run's instrumented sources are compiled the same way.
+- `PREFETCH_RANGES` no longer covers a compile inside the JVM.
+
+`tools/qa/java-download-check.mjs` covers the spare (`spare`).
 
 ## 2026-12-25: engine downloads, in parallel and kept
 
@@ -395,9 +415,11 @@ runtimes/java/
   src/index.ts              <- the only import the shell needs
   src/javaRuntime.ts        JavaRuntime (implements Runtime)
   src/types.ts              mirror of app/src/runtime/types.ts
-  src/jvm.worker.js         the CheerpJ worker (plain JS, and CLASSIC -- see §2)
-  src/bootstrap/*.java      Bridge / Build / Launcher / Platform / Server / Traces, run inside the JVM
-  fetch-compiler.sh         downloads + sha256-verifies ecj.jar
+  src/javaCompiler.ts       JavaCompiler: the WebAssembly ECJ, in its own worker
+  src/jvm.worker.js         the CheerpJ worker (plain JS, and CLASSIC -- see §2); also hosts that compiler
+  compiler/                 builds ECJ into WebAssembly (not part of the app's build)
+  src/bootstrap/*.java      Bridge / Build / Launcher / Platform / Program / Server / Traces, run inside the JVM
+  fetch-compiler.sh         downloads + sha256-verifies the compilers and junit.jar
   build-bootstrap.sh        compiles the bootstrap into warsha-boot.jar (needs a JDK)
   validate.sh               offline gate: compiles the bootstrap, self-tests
   serve.mjs                 harness server, HTTP Range (and optional COOP/COEP)

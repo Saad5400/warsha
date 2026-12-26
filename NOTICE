@@ -28,6 +28,19 @@ Eclipse Compiler for Java (ECJ), org.eclipse.jdt:ecj — Eclipse Foundation
     runtimes/java/fetch-compiler.sh and deployed as a static asset. Sources for
     the same version are available at the same Maven coordinates
     (ecj-3.46.0-sources.jar).
+    Also deployed MODIFIED, compiled to WebAssembly (java-compiler.bin). Its
+    source is that jar plus runtimes/java/compiler in this repository.
+
+TeaVM — Alexey Andreev — https://teavm.org/
+    Licensed under the Apache License 2.0.
+    Version 0.17.1. Its class library and loader are part of java-compiler.bin.
+
+OpenJDK 17.0.20+8 — Oracle and/or its affiliates and the OpenJDK contributors
+    Licensed under the GNU General Public License 2.0 with the Classpath
+    Exception. https://openjdk.org/legal/gplv2+ce.html
+    Class declarations only, inside java-compiler.bin and
+    java-compiler-more.bin. Source: https://github.com/adoptium/jdk17u
+    (tag jdk-17.0.20+8).
 
 JUnit 5, org.junit.platform:junit-platform-console-standalone — the JUnit team
     Licensed under the Eclipse Public License 2.0 (EPL-2.0).

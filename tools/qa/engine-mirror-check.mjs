@@ -27,7 +27,7 @@ const PROGRAMS = {
     source: (m) => `#include <stdio.h>\nint main(void) { printf("${m} %d\\n", 1 + 1); return 0; }\n`,
   },
   java: {
-    file: 'Main.java', original: /\/ecj\.jar$/,
+    file: 'Main.java', original: /\/(ecj\.jar|java-compiler(-more)?\.bin)$/,
     source: (m) => `public class Main { public static void main(String[] a) { System.out.println("${m} " + (1 + 1)); } }\n`,
   },
 }

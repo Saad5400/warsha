@@ -7,15 +7,22 @@ import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.PrintWriter;
 import java.io.StringWriter;
+import java.net.URL;
+import java.net.URLClassLoader;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-import org.eclipse.jdt.core.compiler.batch.BatchCompiler;
-
 /**
- * Stages the student's sources and compiles them.
+ * Stages the student's sources and compiles them, with an ECJ in this JVM.
+ *
+ * The spare compiler: normally the page compiles with an ECJ of its own, made
+ * into WebAssembly (runtimes/java/compiler), whose first compile takes a
+ * fraction of a second where loading ECJ in here takes over ten. This one runs
+ * where that one cannot: a browser without WebAssembly GC, a module-info.java,
+ * a compiler that failed to download or crashed. The two must give the same
+ * result: change the flags in compile() and compiler/WriteOptions together.
  *
  * Two constraints of CheerpJ's filesystem shape this class, both measured
  * rather than documented anywhere:
@@ -142,6 +149,28 @@ public class Build {
     /** Written by this class when it compiled against JUnit; Launcher then runs tests. */
     static File junitMarkerFile(String runId) {
         return new File(runDir(runId), "junit.txt");
+    }
+
+    /** Where CheerpJ reads ecj.jar, from Server's arguments; null: it is on this JVM's classpath. */
+    static String compilerJar = null;
+    private static ClassLoader compilerLoader = null;
+
+    /**
+     * A class of ECJ's. Its jar gets a loader of its own, made on first use: on
+     * the Server's classpath, every class a program asks for and does not have
+     * would download it.
+     */
+    static synchronized Class<?> compilerClass(String name) throws ClassNotFoundException {
+        if (compilerLoader == null) {
+            ClassLoader own = Build.class.getClassLoader();
+            try {
+                compilerLoader = compilerJar == null ? own
+                        : new URLClassLoader(new URL[] { new File(compilerJar).toURI().toURL() }, own);
+            } catch (java.net.MalformedURLException e) {
+                throw new ClassNotFoundException(name, e);
+            }
+        }
+        return Class.forName(name, true, compilerLoader);
     }
 
     /** Key + directory of the last successful compile. */
@@ -283,7 +312,7 @@ public class Build {
     }
 
     /** Returns 0 on success, 1 if the student's code did not compile. */
-    private static int build(String runId, String entryPath) throws IOException {
+    private static int build(String runId, String entryPath) throws IOException, ReflectiveOperationException {
         gcOldRuns(runId);
 
         File src = srcDir(runId);
@@ -331,7 +360,7 @@ public class Build {
     /**
      * ECJ's -cp for a project that uses JUnit: the JUnit jar, THEN the JVM's own
      * classpath. An explicit -cp replaces ECJ's default, which is
-     * java.class.path (warsha-boot.jar + ecj.jar here), so JUnit alone would
+     * java.class.path (warsha-boot.jar here), so JUnit alone would
      * hide warsha.* from the student's code -- and a debug run's instrumented
      * sources call warsha.Dbg, so every debug run of a JUnit project failed to
      * compile and fell back to running without breakpoints. Null when JUnit is
@@ -391,7 +420,8 @@ public class Build {
      * has to be scraped and de-noised. Here the diagnostics come back in a
      * writer we own, and CheerpJ's own console chatter stays where it is.
      */
-    private static boolean compile(List<String> sourcePaths, File out, String classpath) {
+    private static boolean compile(List<String> sourcePaths, File out, String classpath)
+            throws ReflectiveOperationException {
         // Must precede the first compile of the session: without it ECJ cannot
         // see the Java 17 platform classes at all. See Platform's header.
         String systemHome = Platform.prepare();
@@ -417,8 +447,10 @@ public class Build {
         PrintWriter outWriter = new PrintWriter(outText);
         PrintWriter errWriter = new PrintWriter(errText);
 
-        boolean ok = BatchCompiler.compile(
-                argv.toArray(new String[argv.size()]), outWriter, errWriter, null);
+        Class<?> progress = compilerClass("org.eclipse.jdt.core.compiler.CompilationProgress");
+        boolean ok = (Boolean) compilerClass("org.eclipse.jdt.core.compiler.batch.BatchCompiler")
+                .getMethod("compile", String[].class, PrintWriter.class, PrintWriter.class, progress)
+                .invoke(null, argv.toArray(new String[argv.size()]), outWriter, errWriter, null);
 
         outWriter.flush();
         errWriter.flush();
@@ -578,7 +610,6 @@ public class Build {
             if (tab < 0) throw new IOException("malformed manifest line: " + line);
             entries.add(new String[] { line.substring(0, tab), line.substring(tab + 1) });
         }
-        if (entries.isEmpty()) throw new IOException("empty manifest");
         return entries;
     }
 
@@ -620,7 +651,7 @@ public class Build {
      * STUDENT's console. The internal channel is where the harness asserts on
      * this line.
      */
-    private static void gcOldRuns(String runId) {
+    static void gcOldRuns(String runId) {
         String mine = scopeOf(runId);
         // The warm-up has no tab to speak for, so it deletes nothing.
         if (mine == null) return;

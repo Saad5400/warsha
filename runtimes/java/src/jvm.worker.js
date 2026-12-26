@@ -1,5 +1,12 @@
 /* Warsha Java runtime -- the CheerpJ JVM, hosted in a Web Worker.
  *
+ * javaRuntime.ts starts this file TWICE. One worker is the JVM ('init'). The
+ * other is the compiler ('init-compiler', at the end of the file): ECJ made into
+ * WebAssembly, which hands the JVM finished class files. Loading ECJ inside
+ * CheerpJ instead takes over ten seconds, so that is only the spare. They are
+ * two workers so that they start in parallel and Stop does not cost a compiler;
+ * one file because they share the download code.
+ *
  * ============================ READ THIS FIRST ============================
  * This file MUST be loaded as a CLASSIC worker: `new Worker(url)` with NO
  * `{ type: 'module' }`, and CheerpJ's loader MUST arrive via importScripts.
@@ -76,8 +83,9 @@ const ENGINE_ASSETS = [
   { name: `cj3n${JAVA_VERSION}.wasm`, bytes: 3227431 },
 ]
 
-/* The byte ranges [start, end) of CheerpJ's Java 17 runtime that a boot plus a
- * first compile and run of a small program read, read-ahead included. They are
+/* The byte ranges [start, end) of CheerpJ's Java 17 runtime that a boot plus the
+ * run of a small program read, read-ahead included (a first compile in here reads
+ * 2 MB more, on demand: that is the spare's cost). They are
  * fetched up front, in parallel (see "engine downloads" below), instead of when
  * the JVM trips over them one at a time.
  *
@@ -87,8 +95,8 @@ const ENGINE_ASSETS = [
  * stale list only costs wasted bytes, never correctness. */
 const PREFETCH_RANGES = {
   [`${JAVA_VERSION}/lib/modules`]: [
-    [0, 7340032], [7733248, 8650752], [9043968, 10223616],
-    [19005440, 19267584], [19529728, 20054016], [37486592, 38145733],
+    [0, 7208960], [7733248, 8257536], [9699328, 10223616],
+    [19005440, 19267584], [37617664, 38145733],
   ],
   [`${JAVA_VERSION}/conf/security/java.security`]: [[0, 131072]],
   [`${JAVA_VERSION}/jre/lib/cheerpj-jsobject.jar`]: [[0, 131072]],
@@ -163,6 +171,10 @@ let bootJarPath = DEFAULT_BOOT_JAR_PATH
 let junitJarPath = '/app/junit.jar'
 let junitRunnerJarPath = '/app/warsha-junit.jar'
 let initStarted = false
+
+/** False while the page has a compiler of its own: then the ECJ in this JVM is not
+ * downloaded or warmed until something has to be compiled here after all. */
+let compilesHere = true
 
 /** Resolves the pending Bridge.readLine(). */
 let stdinWaiter = null
@@ -351,12 +363,24 @@ self.onmessage = (event) => {
       bootJarPath = message.bootJarPath || bootJarPath
       junitJarPath = message.junitJarPath || junitJarPath
       junitRunnerJarPath = message.junitRunnerJarPath || junitRunnerJarPath
+      compilesHere = !message.compiledElsewhere
       boot(message.cdnBase || CDN_BASE).catch((error) => {
         post({ type: 'fatal', duringBoot: true, text: describe(error) })
       })
       return
 
+    case 'init-compiler':
+      if (initStarted) return
+      initStarted = true
+      startCompiler(message)
+      return
+
+    case 'compile':
+      compileOutside(message)
+      return
+
     case 'prebuild':
+      compilesHere = true
       // Only the newest matters: a queued one is replaced, not added to.
       pendingPrebuild = message
       if (!prebuildQueued) {
@@ -371,7 +395,9 @@ self.onmessage = (event) => {
       return
 
     case 'warm-now':
-      // Someone needs a warm compiler now (the video driver): skip the delay.
+      // Someone needs a warm compiler now (the video driver, or a page that lost
+      // its own): skip the delay.
+      compilesHere = true
       if (compilerWarm) post({ type: 'warm' })
       else {
         cancelPendingWarmUp()
@@ -387,6 +413,7 @@ self.onmessage = (event) => {
       // compiles (or reuses) for itself. One already in the JVM cannot be
       // stopped, so it reports progress for the run waiting on it instead.
       pendingPrebuild = null
+      if (!message.program) compilesHere = true
       if (background) background.promote()
       // A run outranks the warm-up. If the warm-up has not been sent to the
       // Server yet, drop it: commands are serialised inside the JVM, so a
@@ -576,23 +603,32 @@ function partialResponse(url, body, start, end, total, modified) {
   return response
 }
 
-/* Our jars on jsDelivr, which has servers near students; ours is in Germany. The
+/* Our jars and compiler on jsDelivr, which has servers near students; ours is in Germany. The
  * same bytes, from the repository's `engines` branch: pinned by commit, checked by
  * hash, and only ever a shortcut -- whatever goes wrong there, our own copy is
- * fetched. Bump together with fetch-compiler.sh, which fails the build otherwise. */
-const MIRROR_BASE = 'https://cdn.jsdelivr.net/gh/Saad5400/warsha@19edc3d524a08478d1755741295188ed10ad2f56/java/'
+ * fetched. Bump together with fetch-compiler.sh, which fails the build otherwise.
+ * Leave the commit of a file that did not change: a new address is a new download. */
+const MIRROR_BASE = 'https://cdn.jsdelivr.net/gh/Saad5400/warsha@'
 const MIRRORED = {
   '/ecj.jar': {
-    name: 'ecj-3.46.0.bin', bytes: 3370586,
+    name: '19edc3d524a08478d1755741295188ed10ad2f56/java/ecj-3.46.0.bin', bytes: 3370586,
     sha256: 'd0d43f8e2d7003e5efed612e2cbb5f01870043397d8f1bbe536fd9128f4fcbf7',
   },
+  '/java-compiler.bin': {
+    name: '0fd2bde1aa825232d8cf832b8521c7bd89e425f7/java/java-compiler-1.bin', bytes: 2156252,
+    sha256: '3466a6121032efa5777559f01ef295c64ece00a2f37352248b94201f3522f64c',
+  },
+  '/java-compiler-more.bin': {
+    name: '0fd2bde1aa825232d8cf832b8521c7bd89e425f7/java/java-compiler-more-1.bin', bytes: 939467,
+    sha256: 'e40276073d93bb945219c77b726cdfc59fdbe871b1ad0c0bd618281336b313c6',
+  },
   '/junit.jar': {
-    name: 'junit-platform-console-standalone-1.11.4.bin', bytes: 2809597,
+    name: '19edc3d524a08478d1755741295188ed10ad2f56/java/junit-platform-console-standalone-1.11.4.bin', bytes: 2809597,
     sha256: 'b016ef6b1c3454d6d7c2c88ce081dabf289699686af6622d6e4e2e1b54b4a2fc',
   },
 }
 
-/** The mirror's copy of one of our jars, or null when there is none or it cannot be trusted. */
+/** The mirror's copy of one of our files, or null when there is none or it cannot be trusted. */
 async function mirroredFile(url) {
   const { origin, hostname, pathname } = new URL(url)
   const copy = MIRRORED[pathname]
@@ -823,11 +859,12 @@ async function prefetchRanges(cdnBase) {
   await Promise.all(Array.from({ length: PREFETCH_PARALLEL }, worker))
 }
 
+/** Where a CheerpJ path is on the web. Only the /app/ mount is ours to read; see INTEGRATION.md on sub-path sites. */
+const jarUrl = (path) => new URL(path.replace(/^\/app\//, '/'), self.location.href).href
+
 /** Installs the fetch CheerpJ sees and starts every download a first Run needs. */
 function startDownloads(cdnBase) {
   rangesReady = openRangeCache()
-  // Only the /app/ mount is ours to read; see INTEGRATION.md on sub-path sites.
-  const jarUrl = (path) => new URL(path.replace(/^\/app\//, '/'), self.location.href).href
   for (const path of [compilerJarPath, bootJarPath, junitJarPath, junitRunnerJarPath]) wholeFiles.set(jarUrl(path), null)
 
   // cheerpOS.js calls the global fetch for every range, so replacing it is enough.
@@ -844,7 +881,7 @@ function startDownloads(cdnBase) {
 
   // JUnit's two jars wait until a project uses them. Failures surface when read.
   wholeFile(jarUrl(bootJarPath), UNTIL_IT_ARRIVES).catch(() => {})
-  wholeFile(jarUrl(compilerJarPath), UNTIL_IT_ARRIVES).catch(() => {})
+  if (compilesHere) wholeFile(jarUrl(compilerJarPath), UNTIL_IT_ARRIVES).catch(() => {})
   prefetchRanges(cdnBase).catch(() => {})
 }
 
@@ -986,7 +1023,7 @@ let warmUpTimer = null
 let warmedUp = false
 
 function scheduleWarmUp(delayMs) {
-  if (warmedUp || compilerWarm || warmUpTimer !== null) return
+  if (!compilesHere || warmedUp || compilerWarm || warmUpTimer !== null) return
   warmUpTimer = setTimeout(() => {
     warmUpTimer = null
     warmedUp = true
@@ -1013,7 +1050,7 @@ function startServer() {
   // from a previous attempt, or it would steal this attempt's report.
   for (const phase of Object.keys(phaseWaiters)) delete phaseWaiters[phase]
 
-  const settled = cheerpjRunMain('warsha.Server', bootJarPath + ':' + compilerJarPath, junitJarPath, junitRunnerJarPath).then(
+  const settled = cheerpjRunMain('warsha.Server', bootJarPath, junitJarPath, junitRunnerJarPath, compilerJarPath).then(
     (code) => (typeof code === 'number' ? code : 1),
     () => 1,
   )
@@ -1117,7 +1154,11 @@ async function warmCompiler() {
 
 // --- run -------------------------------------------------------------------
 
-async function compileAndRun({ runId, files, entryPath, debug }) {
+/**
+ * `program` is what the page's own compiler made of `files` (see compileOutside);
+ * without it they are compiled here first.
+ */
+async function compileAndRun({ runId, files, entryPath, debug, program }) {
   workdir = workdirFor(runId)
   // The Server main died earlier in the session (a student System.exit whose
   // run already reported, or a fatal). The runtime replaces this worker when
@@ -1143,6 +1184,15 @@ async function compileAndRun({ runId, files, entryPath, debug }) {
   debugWaiter = null
   debugControl = debug ? { pause: false, entry: !!debug.entry, bps: debug.bps || '' } : null
   fileChanges = { written: [], deleted: [], skipped: [] }
+
+  if (program) {
+    // Only the data files matter now; the classes go in as one file.
+    stageFiles(runId, files.filter((file) => !file.path.endsWith('.java')))
+    addFile(`/str/warsha-program-${runId}`, program.classes)
+    post({ type: 'compiled' })
+    await launched(program.ms, `launch\t${runId}\t${program.mainClass}\t${program.junit ? 1 : 0}`)
+    return
+  }
 
   // 1. Every project file into /str/, the only mount JS can write. Build
   //    compiles the .java ones; Workspace mirrors the rest into the program's
@@ -1193,13 +1243,19 @@ async function compileAndRun({ runId, files, entryPath, debug }) {
   post({ type: 'compiled' })
 
   // 3. Run. The Server launches immediately after reporting the compile, so
-  //    the clock starts here. A settled Server main during this wait means the
-  //    student's own code called System.exit() and took the shared JVM down
-  //    with it -- CheerpJ hands us the exit code as the main's result. This
-  //    worker cannot be trusted for another run, so say so and let the main
-  //    thread respawn it.
+  //    the clock starts here.
+  await launched(compileMs)
+}
+
+/** Waits for the program and reports how it ended. `command` starts it, unless that was sent before. */
+async function launched(compileMs, command) {
+  // A settled Server main during this wait means the student's own code called
+  // System.exit() and took the shared JVM down with it -- CheerpJ hands us the
+  // exit code as the main's result. This worker cannot be trusted for another
+  // run, so say so and let the main thread respawn it.
   const runWait = waitPhase('run')
   const runStarted = performance.now()
+  if (command) sendCommand(command)
   const runStatus = await Promise.race([
     runWait,
     serverExited.then((code) => ({ died: true, code })),
@@ -1401,12 +1457,124 @@ async function repairFilesDb() {
 // --- helpers ---------------------------------------------------------------
 
 function addStringFile(path, content) {
+  addFile(path, new TextEncoder().encode(content))
+}
+
+function addFile(path, bytes) {
   // Both spellings exist in 4.3 and are interchangeable; the docs use the first.
   const add = self.cheerpOSAddStringFile || self.cheerpjAddStringFile
-  add(path, new TextEncoder().encode(content))
+  add(path, bytes)
 }
 
 function describe(error) {
   if (!error) return 'unknown worker error'
   return String((error && error.stack) || error)
+}
+
+// --- the compiler outside the JVM ----------------------------------------------
+// From here on: the second worker of this file. ECJ as WebAssembly, built by
+// runtimes/java/compiler, compiling into memory.
+
+/** Paths on this site of what startCompiler was given: { compiler, more, boot, junit }. */
+let compilerPaths = null
+/** Resolves to what WasmMain exports, with the java.base classes in it. */
+let ecj = null
+/** Resolves once every other platform class is in too; null until a project needs them. */
+let wholePlatform = null
+/** path -> promise of whether that jar exists and has been added. */
+const jarsAdded = new Map()
+let compiling = Promise.resolve()
+
+function startCompiler({ paths }) {
+  compilerPaths = paths
+  ecj = loadCompiler()
+  // Not a compile's failure yet: the first one reports it.
+  ecj.catch(() => {})
+}
+
+/** Offline with the spare compiler kept from an earlier visit: no use waiting for this one. */
+async function spareWillDo() {
+  if (navigator.onLine !== false) return false
+  const kept = await Promise.all([MIRROR_BASE + MIRRORED['/ecj.jar'].name, jarUrl('/app/ecj.jar')].map((url) => caches.match(url)))
+  return kept.some(Boolean)
+}
+
+async function unpacked(path) {
+  const file = await wholeFile(jarUrl(path), (await spareWillDo()) ? 1 : UNTIL_IT_ARRIVES)
+  if (!file) throw new Error(`${path} is not deployed`)
+  const plain = file.blob.stream().pipeThrough(new DecompressionStream('gzip'))
+  return new Int8Array(await new Response(plain).arrayBuffer())
+}
+
+/** The format is compiler/bundle.mjs's. */
+async function loadCompiler() {
+  const bytes = await unpacked(compilerPaths.compiler)
+  const view = new DataView(bytes.buffer)
+  let at = 0
+  const next = () => {
+    const end = at + 4 + view.getInt32(at)
+    const part = bytes.subarray(at + 4, end)
+    at = end
+    return part
+  }
+  const loader = URL.createObjectURL(new Blob([next()], { type: 'text/javascript' }))
+  try {
+    const { load } = await import(loader)
+    const { exports } = await load(next())
+    exports.addPlatform(bytes.subarray(at))
+    return exports
+  } finally {
+    URL.revokeObjectURL(loader)
+  }
+}
+
+function addJar(java, path) {
+  let added = jarsAdded.get(path)
+  if (!added) {
+    added = wholeFile(jarUrl(path), UNTIL_IT_ARRIVES).then(async (file) => {
+      if (file) java.addJar(path, new Int8Array(await file.blob.arrayBuffer()))
+      return !!file
+    })
+    jarsAdded.set(path, added)
+  }
+  return added
+}
+
+/** One at a time, in order. Answers 'compiled-outside', or 'compiler-failed' when it cannot say. */
+function compileOutside({ id, files, entryPath }) {
+  compiling = compiling.then(async () => {
+    const report = { type: 'progress', phase: 'compile', message: 'Compiling your code…' }
+    const gate = announceAfter(report)
+    const stopCounting = reportDownloads(gate, report)
+    try {
+      const java = await ecj
+      const started = performance.now()
+      const sources = files.filter((file) => file.path.endsWith('.java'))
+      const mentions = (text) => sources.some((file) => file.content.includes(text))
+      const classpath = []
+      const junit = mentions('org.junit') && (await addJar(java, compilerPaths.junit))
+      if (junit) classpath.push(compilerPaths.junit)
+      // A debug run's sources call warsha.Dbg.
+      if (mentions('warsha.') && (await addJar(java, compilerPaths.boot))) classpath.push(compilerPaths.boot)
+      const compile = () => java.compile(sources.map((file) => file.path), sources.map((file) => file.content), classpath)
+      if (!compile()) {
+        await (wholePlatform ??= unpacked(compilerPaths.more).then((pack) => java.addPlatform(pack)))
+        compile()
+      }
+      const classes = java.succeeded() ? new Uint8Array(java.program().buffer) : null
+      const ms = performance.now() - started
+      post({
+        type: 'compiled-outside',
+        id,
+        diagnostics: java.diagnostics(),
+        program: classes && { classes, mainClass: java.mainClass(entryPath), junit, ms },
+        ms,
+      })
+    } catch (error) {
+      post({ type: 'compiler-failed', id, text: describe(error) })
+    } finally {
+      stopCounting()
+      gate.cancel()
+    }
+  })
 }

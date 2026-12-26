@@ -10,6 +10,8 @@
  *   dropped   a connection lost mid-download picks up by itself when it returns
  *   flaky     a failed piece is retried, and Java still runs
  *   patched   a runtime changed in place on the CDN drops every piece kept from before
+ *   spare     when the WebAssembly compiler cannot be had, the ECJ in the
+ *             JVM compiles instead, errors included
  *   offline   after a visit under the service worker, Java runs with no network
  *
  * Serve a built dist first:
@@ -108,21 +110,21 @@ const scenarios = {
   async compiler(dir) {
     // As production serves it: with the isolation headers a first visit is not
     // reloaded under the service worker, and on a real network that worker is
-    // still installing when Java starts. So the jar is only in the HTTP cache when
+    // still installing when Java starts. So the compiler is only in the HTTP cache when
     // the worker is first asked for it. Counted at the server.
     let sent = 0
     const front = createServer(async (req, res) => {
       if (req.url === '/icon-512.png') await new Promise((resolve) => setTimeout(resolve, 8000)) // install waits for it
       const up = httpRequest(new URL(req.url, BASE), { headers: { ...req.headers, host: new URL(BASE).host } }, (r) => {
         res.writeHead(r.statusCode, { ...r.headers, 'cache-control': 'no-cache', 'cross-origin-opener-policy': 'same-origin', 'cross-origin-embedder-policy': 'require-corp' })
-        if (req.url.startsWith('/ecj.jar')) r.on('data', (chunk) => (sent += chunk.length))
+        if (/^\/(ecj\.jar|java-compiler)/.test(req.url)) r.on('data', (chunk) => (sent += chunk.length))
         r.pipe(res)
       })
       up.on('error', () => res.destroy())
       req.pipe(up)
     })
     await new Promise((resolve) => front.listen(0, '127.0.0.1', resolve))
-    // `localhost`, where the worker leaves jsDelivr's copy of the jar alone and asks us.
+    // `localhost`, where the worker leaves jsDelivr's copy of it alone and asks us.
     const origin = `http://localhost:${front.address().port}/`
     try {
       const downloaded = []
@@ -134,11 +136,27 @@ const scenarios = {
         downloaded.push(sent)
         await ctx.close()
       }
-      check('compiler: a second visit does not download it again', downloaded[0] > 3e6 && downloaded[1] < 10_000, `${downloaded.join(' then ')} bytes`)
+      check('compiler: a second visit does not download it again', downloaded[0] > 2e6 && downloaded[0] < 3e6 && downloaded[1] < 10_000, `${downloaded.join(' then ')} bytes`)
     } finally {
       front.closeAllConnections()
       front.close()
     }
+  },
+
+  async spare(dir) {
+    const { ctx, page } = await visit(dir)
+    await ctx.route(/java-compiler/, (route) => route.fulfill({ status: 404 }))
+    await open(page, 'SPARE')
+    check('spare: Java runs without the WebAssembly compiler', await run(page, 'SPARE'))
+    await page.locator('.cm-content').click()
+    await page.keyboard.press('Control+End')
+    await page.keyboard.type('class Broken { int x = "text"; }')
+    await page.getByRole('button', { name: /^Run \S+\.java$/ }).click()
+    const said = await page
+      .waitForFunction(() => /ERROR in Main\.java \(at line 8\)[^]*Type mismatch: cannot convert from String to int/.test(document.querySelector('[aria-label="Program output"]')?.innerText), null, { timeout: 30000 })
+      .then(() => true, () => false)
+    check('spare: and reports errors the same way', said)
+    await ctx.close()
   },
 
   async resume(dir) {

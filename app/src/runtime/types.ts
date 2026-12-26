@@ -46,7 +46,7 @@ export interface RunIO extends DebugIO {
   onExit(code: number | null): void
   /** OPTIONAL — only `kind: 'preview'` runtimes call this, handing the shell a full HTML document for the iframe, rebuilt every run. Console runtimes (Java, Python) ignore it; the preview's console output still flows through `onStdout`/`onStderr`. */
   onRender?(srcdoc: string): void
-  /** OPTIONAL — progress from inside a run, not the boot before it. Java needs this: its compiler takes ~12s before any output, and without it the console sits on the empty-state placeholder the whole time. */
+  /** OPTIONAL — progress from inside a run, not the boot before it. Java needs this: its spare compiler takes ~12s before any output, and without it the console sits on the empty-state placeholder the whole time. */
   onProgress?(report: ProgressReport): void
   /**
    * OPTIONAL — the program's own code has begun, so whatever `onProgress`
@@ -90,7 +90,7 @@ export interface Runtime {
   isReady?(): boolean
   /** OPTIONAL — true while a run (or cell) occupies the engine; `format` would refuse then. */
   isBusy?(): boolean
-  /** OPTIONAL — compile the project in the background, ahead of a Run, so the Run only launches. Best effort and silent; boots the engine if needed. Only Java implements it (its first compile is the ~12 s one). */
+  /** OPTIONAL — compile the project in the background, ahead of a Run, so the Run only launches. Best effort and silent; boots the engine if needed. Only Java implements it. */
   prepare?(files: SourceFile[], entryPath: string): void
 }
 

@@ -108,8 +108,8 @@ Nothing in `src/components/` or `src/App.tsx` imports a concrete runtime — the
 engines need opposite worker types — Pyodide needs a module worker, CheerpJ's loader only works as a
 **classic** one. So `worker: { format: 'es' }` serves Python, and Java's worker sidesteps Vite's
 worker pipeline entirely: `npm run assets` (wired to `prebuild`/`predev`) copies it into `public/`
-and it is loaded from there by URL. That script also fetches `ecj.jar` into `public/`; both are
-gitignored build products. See `runtimes/java/INTEGRATION.md` §2–§3.
+and it is loaded from there by URL. That script also fetches the compiler (`java-compiler.bin`, and `ecj.jar` as its spare)
+into `public/`; all are gitignored build products. See `runtimes/java/INTEGRATION.md` §2–§3.
 
 ### What the shell guarantees
 

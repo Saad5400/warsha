@@ -35,14 +35,15 @@ import java.util.Map;
 public class Server {
 
     /**
-     * args: [junit jar, junit runner jar], both CheerpJ paths (/app/...), both
-     * optional -- a deploy without them simply cannot run tests.
+     * args: [junit jar, junit runner jar, ecj jar], CheerpJ paths (/app/...),
+     * all optional -- a deploy without the first two simply cannot run tests.
      */
     public static void main(String[] args) {
         if (args.length >= 2 && !args[0].isEmpty() && !args[1].isEmpty()) {
             Build.junitJar = args[0];
             Build.junitRunnerJar = args[1];
         }
+        if (args.length >= 3 && !args[2].isEmpty()) Build.compilerJar = args[2];
         // Force-load the whole bootstrap now. An incomplete or mismatched
         // warsha-boot.jar must fail HERE, where the worker reports a broken
         // engine, and not later inside a student's run.
@@ -52,6 +53,7 @@ public class Server {
             Class.forName("warsha.Dbg");
             Class.forName("warsha.Launcher");
             Class.forName("warsha.Platform");
+            Class.forName("warsha.Program");
             Class.forName("warsha.Traces");
             Class.forName("warsha.Workspace");
         } catch (Throwable t) {
@@ -88,11 +90,22 @@ public class Server {
         }
     }
 
-    /** "&lt;run|warm|prebuild&gt;\t&lt;runId&gt;\t&lt;entryPath&gt;". */
-    private static void handle(String command) {
-        String[] parts = command.split("\t", 3);
+    /**
+     * "&lt;run|warm|prebuild&gt;\t&lt;runId&gt;\t&lt;entryPath&gt;", which compile here, or
+     * "launch\t&lt;runId&gt;\t&lt;main class&gt;\t&lt;junit 0|1&gt;" for a program compiled
+     * outside this JVM and staged as /str/warsha-program-&lt;runId&gt;.
+     */
+    private static void handle(String command) throws java.io.IOException {
+        String[] parts = command.split("\t", 4);
         String kind = parts[0];
         String runId = parts[1];
+        if (kind.equals("launch")) {
+            Program program = Program.delivered(new File("/str/warsha-program-" + runId), parts[2], parts[3].equals("1"));
+            launch(runId, program);
+            // After the report, so nobody waits for it.
+            Build.gcOldRuns(runId);
+            return;
+        }
         String entryPath = parts[2];
 
         if (kind.equals("prebuild")) {
@@ -123,11 +136,16 @@ public class Server {
         // result.runId, not runId: an unchanged project reuses the previous
         // run's compiled output, and the launcher must read main.txt and
         // classes.tsv from the directory that actually exists.
-        //
-        // The workspace is staged from THIS run's manifest even on a reuse hit:
-        // the data files may have changed while the sources did not.
+        launch(runId, Program.built(result.runId));
+    }
+
+    /**
+     * The workspace is staged from THIS run's manifest whatever classes it
+     * launches: the data files may have changed while the sources did not.
+     */
+    private static void launch(String runId, Program program) {
         Map<String, String> staged = stageWorkspace(runId);
-        int status = Launcher.launch(result.runId);
+        int status = Launcher.launch(program);
         reportWorkspace(staged);
         Bridge.phaseDone("run", String.valueOf(status));
     }
@@ -204,6 +222,7 @@ public class Server {
     private static String kindOf(String command) {
         int tab = command.indexOf('\t');
         String kind = tab > 0 ? command.substring(0, tab) : command;
+        if (kind.equals("launch")) return "run";
         return kind.equals("warm") || kind.equals("prebuild") ? kind : "compile";
     }
 }

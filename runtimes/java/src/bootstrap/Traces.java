@@ -1,6 +1,7 @@
 package warsha;
 
 import java.io.BufferedReader;
+import java.io.File;
 import java.io.FileInputStream;
 import java.io.InputStreamReader;
 import java.util.ArrayList;
@@ -48,17 +49,17 @@ final class Traces {
     }
 
     /**
-     * Loads the class -> source-file index Build wrote for this run.
+     * Loads the class -> source-file index Build wrote for a run.
      *
      * Never throws: without the index every frame falls back to
      * &lt;SimpleName&gt;.java, which is already correct for the one-public-class-
      * per-file shape that almost all student code has.
      */
-    static Traces forRun(String runId) {
+    static Map<String, String> readIndex(File file) {
         Map<String, String> index = new HashMap<String, String>();
         try {
             BufferedReader reader = new BufferedReader(new InputStreamReader(
-                    new FileInputStream(Build.sourceIndexFile(runId)), "UTF-8"));
+                    new FileInputStream(file), "UTF-8"));
             try {
                 String line;
                 while ((line = reader.readLine()) != null) {
@@ -71,7 +72,7 @@ final class Traces {
         } catch (Throwable ignored) {
             // Fall back to simple names rather than lose the whole trace.
         }
-        return new Traces(index);
+        return index;
     }
 
     // --- the whole block a student sees --------------------------------------

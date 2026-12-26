@@ -6,7 +6,8 @@
 #   - app/src/index.css   @imports ../../docs/design/tokens.css
 #   - app/package.json    "assets" script copies runtimes/java/src/jvm.worker.js
 #                         and runs runtimes/java/fetch-compiler.sh (downloads
-#                         ecj.jar from Maven Central) into app/public.
+#                         ecj.jar from Maven Central and the WebAssembly
+#                         compiler from our engines branch) into app/public.
 # Coolify's nixpacks build scoped the context to app/ alone, so ../runtimes and
 # ../docs were absent and `npm run build` failed at the `cp ../runtimes/...` step.
 

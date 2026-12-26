@@ -147,7 +147,7 @@ public final class Platform {
         // getJrtFileSystem normalises before looking up; match it exactly.
         Path key = Paths.get(SYSTEM_HOME).toAbsolutePath().normalize();
         try {
-            Field field = Class.forName(JRT_UTIL).getDeclaredField(JRT_CACHE_FIELD);
+            Field field = Build.compilerClass(JRT_UTIL).getDeclaredField(JRT_CACHE_FIELD);
             field.setAccessible(true);
             ((Map<Path, FileSystem>) field.get(null)).put(key, running);
         } catch (ReflectiveOperationException | RuntimeException e) {

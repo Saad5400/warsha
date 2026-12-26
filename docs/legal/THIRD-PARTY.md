@@ -26,7 +26,9 @@ Mobile distribution notes updated 2026-11-30.
 | [CodeMirror 6](https://codemirror.net/) | 6.x | [MIT](https://github.com/codemirror/dev/blob/main/LICENSE) | Code editor (editing, syntax highlighting, search) | **Bundled** via npm into our JS build | Redistributed — MIT notice must be preserved |
 | [fflate](https://github.com/101arrowz/fflate) | 0.8.x | [MIT](https://github.com/101arrowz/fflate/blob/master/LICENSE) | Zip/unzip for project import and export | **Bundled** via npm into our JS build | Redistributed — MIT notice must be preserved |
 | [coi-serviceworker](https://github.com/gzuidhof/coi-serviceworker) | 0.1.x | [MIT](https://github.com/gzuidhof/coi-serviceworker/blob/master/LICENSE) | Injects COOP/COEP headers via a service worker so cross-origin isolation (and therefore `SharedArrayBuffer`) works on static hosts like GitHub Pages | **Bundled** — copied into our static output, **modified**: Warsha added an offline caching layer around it (the COOP/COEP transform is unchanged). MIT permits modification | Redistributed — MIT notice preserved; modification noted in the file header |
-| [ECJ](https://mvnrepository.com/artifact/org.eclipse.jdt/ecj) (`org.eclipse.jdt:ecj`, Eclipse Foundation) | 3.46.0 | [EPL-2.0](https://www.eclipse.org/legal/epl-2.0/) | Java compiler: compiles student Java source, running unmodified inside the CheerpJ JVM | **Bundled** — fetched from Maven Central at build time and served as a static asset, and mirrored unmodified on the [`engines` branch](https://github.com/Saad5400/warsha/tree/engines), which jsDelivr serves | Redistributed — see the EPL-2.0 obligations below |
+| [ECJ](https://mvnrepository.com/artifact/org.eclipse.jdt/ecj) (`org.eclipse.jdt:ecj`, Eclipse Foundation) | 3.46.0 | [EPL-2.0](https://www.eclipse.org/legal/epl-2.0/) | Java compiler, in two forms: **modified** and compiled to WebAssembly (`java-compiler.bin`), and the unmodified jar as a spare, run inside the CheerpJ JVM | **Bundled** — built by [`runtimes/java/compiler`](../../runtimes/java/compiler) and fetched from Maven Central respectively, served as static assets and from the [`engines` branch](https://github.com/Saad5400/warsha/tree/engines) through jsDelivr | Redistributed — see the EPL-2.0 obligations below |
+| [TeaVM](https://teavm.org/) (Alexey Andreev) | 0.17.1 | [Apache-2.0](https://github.com/konsoletyper/teavm/blob/0.17.1/LICENSE) | Compiles ECJ to WebAssembly; its class library and loader are inside `java-compiler.bin` | **Bundled** in `java-compiler.bin` | Redistributed — licence text on the `engines` branch |
+| [OpenJDK](https://github.com/adoptium/jdk17u/tree/jdk-17.0.20%2B8) class declarations (Eclipse Temurin build) | 17.0.20+8 | GPL-2.0 **with Classpath Exception** | What the WebAssembly compiler checks student code against: names, signatures and constants, no method bodies | **Bundled** in `java-compiler.bin` and `java-compiler-more.bin` | Redistributed — licence text on the `engines` branch; source at the linked tag; extracted by `runtimes/java/compiler/src/tools/java/warsha/tools/PackPlatform.java` |
 | [JUnit 5](https://junit.org/junit5/) (`org.junit.platform:junit-platform-console-standalone`, the JUnit team) | 1.11.4 | [EPL-2.0](https://www.eclipse.org/legal/epl-2.0/) | Unit tests: a Java class with `@Test` methods compiles against it and runs on its Jupiter (and Vintage) engine inside the CheerpJ JVM | **Bundled** — fetched from Maven Central at build time and served as a static asset and mirrored like ECJ; read only by a project that imports `org.junit` | Redistributed — same EPL-2.0 obligations as ECJ: the jar carries its own licence notices, it is unmodified, and its source is `junit-platform-console-standalone-1.11.4-sources.jar` at the same Maven coordinates |
 | [React](https://react.dev/) | 19.x | MIT | UI layer | **Bundled** via npm into our JS build | Redistributed — MIT notice must be preserved |
 | [Tailwind CSS](https://tailwindcss.com/) | 4.x | MIT | Styling; compiles to CSS at build time | **Bundled** (generated CSS) | Redistributed — MIT notice must be preserved |
@@ -142,7 +144,8 @@ dependency. We are not free to do the same for CheerpJ.
 ## Java class library and compiler
 
 CheerpJ ships its own full OpenJDK-derived JRE as part of the runtime it serves from its
-CDN, so Warsha does not distribute a Java class library.
+CDN, so Warsha does not distribute a Java class library that runs. It does distribute the
+*declarations* of OpenJDK 17's classes (table above), which its compiler needs.
 
 Compiling Java in the browser needs a compiler that CheerpJ can run. This must be
 sourced carefully:
@@ -172,10 +175,11 @@ component. Three details matter:
   script is the provenance record.
 - **EPL-2.0 obligations we must keep meeting.** Preserve the license notice (the jar's own
   `about.html` travels with it, and [`NOTICE`](../../NOTICE) carries the attribution);
-  state that the file is unmodified ECJ, which it is; and point to the corresponding
-  source, published as `ecj-3.46.0-sources.jar` at the same Maven coordinates. EPL-2.0 is
-  file-level copyleft over ECJ's own files only — shipping it unmodified alongside our
-  Apache-2.0 code imposes nothing on Warsha's code.
+  state that `ecj.jar` is unmodified ECJ, which it is, and that `java-compiler.bin` is a
+  modified one; and point to the corresponding source: `ecj-3.46.0-sources.jar` at the same
+  Maven coordinates, plus `runtimes/java/compiler`, which holds every change. The stand-ins
+  there for ECJ's own classes (`src/main/java/org/eclipse`) are EPL-2.0. EPL-2.0 is
+  file-level copyleft: it imposes nothing on the rest of Warsha's code.
 
 Any future replacement is also a **bundled** component and must be added to the table
 above with its license and version before it ships.

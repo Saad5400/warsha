@@ -1,9 +1,6 @@
 package warsha;
 
-import java.io.BufferedReader;
 import java.io.File;
-import java.io.FileInputStream;
-import java.io.InputStreamReader;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.net.URL;
@@ -16,10 +13,8 @@ import java.util.function.Function;
  *
  * Called by the resident Server rather than run as a main of its own: a
  * cheerpjRunMain per run would reload every class each time (see Server). The
- * student's classes load through a FRESH URLClassLoader over this run's out/
- * directory instead, which is what a fresh classpath used to provide: two runs
- * can never see each other's classes, and an edited class can never be shadowed
- * by a stale one.
+ * student's classes load through a loader of this run's own instead
+ * (Program.newLoader).
  *
  * Never calls System.exit: one CheerpJ JVM serves every run in a session, so
  * exiting would strand all later runs. The exit status is returned to Server,
@@ -45,23 +40,20 @@ public class Launcher {
     private static final String MAIN_THREAD = "main";
 
     /**
-     * Runs the entry class of `runId` and returns its status: 0 for a clean
+     * Runs the program's entry class and returns its status: 0 for a clean
      * return, 1 for an uncaught throwable or a missing/invalid entry point.
      * The Bridge streams are already installed by Server, once per session.
      */
-    static int launch(String runId) {
-        final Traces traces = Traces.forRun(runId);
+    static int launch(Program program) {
+        final Traces traces = new Traces(program.sourceFiles);
         Dbg.reset();
         installThreadHandler(traces);
 
         int status = 0;
         try {
-            String mainClass = readMainClass(runId);
-            ClassLoader junit = junitLoader(runId);
-            URLClassLoader loader = new URLClassLoader(
-                    new URL[] { Build.outDir(runId).toURI().toURL() },
-                    junit != null ? junit : Launcher.class.getClassLoader());
-            Class<?> entry = Class.forName(mainClass, true, loader);
+            ClassLoader junit = program.junit ? junitLoader() : null;
+            ClassLoader loader = program.newLoader(junit != null ? junit : Launcher.class.getClassLoader());
+            Class<?> entry = Class.forName(program.mainClass, true, loader);
             Method main;
             try {
                 main = entry.getMethod("main", String[].class);
@@ -99,8 +91,8 @@ public class Launcher {
     private static URLClassLoader junitLoader = null;
 
     /**
-     * The parent for this run's class loader when it was compiled against JUnit
-     * (Build's marker), else null: a loader over the JUnit jar and Warsha's
+     * The parent for this run's class loader when it was compiled against JUnit,
+     * null when JUnit is not deployed: a loader over the JUnit jar and Warsha's
      * runner jar, so the student's test classes (in the per-run child) see
      * JUnit, and the runner sees them through the Class it is handed.
      *
@@ -111,9 +103,8 @@ public class Launcher {
      * of the student's. Nothing of JUnit is on the Server's own classpath, which
      * every other run's class lookups would otherwise pay to search.
      */
-    private static ClassLoader junitLoader(String runId) throws java.net.MalformedURLException {
+    private static ClassLoader junitLoader() throws java.net.MalformedURLException {
         if (Build.junitJar == null || Build.junitRunnerJar == null) return null;
-        if (!Build.junitMarkerFile(runId).isFile()) return null;
         if (junitLoader == null) {
             junitLoader = new URLClassLoader(new URL[] {
                     new File(Build.junitJar).toURI().toURL(),
@@ -178,18 +169,6 @@ public class Launcher {
             });
         } catch (Throwable ignored) {
             // The main path below does not depend on this.
-        }
-    }
-
-    private static String readMainClass(String runId) throws java.io.IOException {
-        BufferedReader reader = new BufferedReader(
-                new InputStreamReader(new FileInputStream(Build.mainClassFile(runId)), "UTF-8"));
-        try {
-            String line = reader.readLine();
-            if (line == null || line.trim().isEmpty()) throw new java.io.IOException("no main class recorded");
-            return line.trim();
-        } finally {
-            reader.close();
         }
     }
 }

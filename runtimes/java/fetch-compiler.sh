@@ -27,6 +27,13 @@
 #   size    : 2.8 MB, read by CheerpJ in byte ranges and ONLY by a project that
 #             imports org.junit (bootstrap/Build.java, bootstrap/Launcher.java)
 #
+# java-compiler.bin, java-compiler-more.bin = the same ECJ 3.46.0 as WebAssembly,
+# with the class declarations of OpenJDK 17: what the page normally compiles with
+# (ecj.jar, inside CheerpJ, is the spare).
+#   licence : EPL-2.0 (ECJ), Apache-2.0 (TeaVM's runtime), GPL-2.0 with the
+#             Classpath Exception (the declarations)
+#   origin  : built from source by compiler/build.sh, kept on the `engines` branch
+#
 # Usage:  ./fetch-compiler.sh [destination-dir]
 #
 #   no argument   -> runtimes/java/ecj.jar + junit.jar     (the harness web root)
@@ -57,7 +64,7 @@ fetch() {
     echo "$1 already present and verified: $DEST"
     return 0
   fi
-  echo "fetching $4 from Maven Central"
+  echo "fetching $4"
   curl -fsSL --max-time 300 "$URL" -o "$DEST"
   local got
   got="$("${sha[@]}" "$DEST" | cut -d' ' -f1)"
@@ -84,6 +91,15 @@ JUNIT_VERSION="1.11.4"
 fetch junit.jar "b016ef6b1c3454d6d7c2c88ce081dabf289699686af6622d6e4e2e1b54b4a2fc" \
   "https://repo1.maven.org/maven2/org/junit/platform/junit-platform-console-standalone/${JUNIT_VERSION}/junit-platform-console-standalone-${JUNIT_VERSION}.jar" \
   "JUnit platform console standalone ${JUNIT_VERSION} (EPL-2.0)"
+
+# From where the worker gets them, so there is one pin to move.
+mirror() { # <file name on the engines branch>
+  sed -n "s/^const MIRROR_BASE = '\(.*\)'$/\1/p; s/^ *name: '\([0-9a-f]*\/java\/$1\)'.*/\1/p" "$here/src/jvm.worker.js" | tr -d '\n'
+}
+fetch java-compiler.bin "3466a6121032efa5777559f01ef295c64ece00a2f37352248b94201f3522f64c" \
+  "$(mirror java-compiler-1.bin)" "the WebAssembly compiler (ECJ ${VERSION})"
+fetch java-compiler-more.bin "e40276073d93bb945219c77b726cdfc59fdbe871b1ad0c0bd618281336b313c6" \
+  "$(mirror java-compiler-more-1.bin)" "the other platform declarations (OpenJDK 17)"
 
 echo
 echo "Deployment: these jars are fetched at BUILD time and deployed as static"

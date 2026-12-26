@@ -13,6 +13,7 @@ import type {
   SourceFile,
 } from './types'
 import { instrumentJava, type JavaParserLike } from './instrument'
+import { JavaCompiler, type CompileResult } from './javaCompiler'
 
 type FromWorker =
   | { type: 'progress'; phase: 'download' | 'unpack' | 'boot' | 'compile'; message: string; loaded?: number; total?: number }
@@ -43,6 +44,12 @@ export interface JavaRuntimeOptions {
    * copy in `public/` instead; INTEGRATION.md explains why.
    */
   workerUrl?: string | URL
+  /**
+   * The compiler outside the JVM (javaCompiler.ts), java-compiler.bin and
+   * java-compiler-more.bin, built by runtimes/java/compiler. Same rules as
+   * `compilerJarPath`. `false` compiles with ecj.jar inside the JVM only.
+   */
+  compilerPaths?: { compiler: string; more: string } | false
   /**
    * Where CheerpJ can read ecj.jar, in ITS filesystem. `/app/` maps to the web
    * server root, so the default assumes the jar is deployed at the site root.
@@ -109,8 +116,10 @@ interface Active {
   debug?: DebugState
   /** main() has started ('compiled'): from here a crash cannot be retried unseen. */
   compiled?: boolean
-  /** Posts this run again to whichever worker is current (crash recovery). */
+  /** Posts this run again to whichever worker is current (crash recovery). Set once it has been posted. */
   repost?: () => void
+  /** Still with the compiler outside the JVM, whose progress is this run's. */
+  compiling?: boolean
   /** The one automatic retry has been used. */
   retried?: boolean
 }
@@ -168,6 +177,8 @@ export class JavaRuntime implements Runtime {
   private readonly onIncident: JavaRuntimeOptions['onIncident']
 
   private worker: Worker | null = null
+  /** null where it cannot work: then the JVM's own ECJ compiles. */
+  private readonly compiler: JavaCompiler | null
   private readonly loadJavaParser: JavaRuntimeOptions['loadJavaParser']
   private parser: Promise<JavaParserLike> | null = null
 
@@ -200,12 +211,12 @@ export class JavaRuntime implements Runtime {
   lastBoot: { initMs: number; warmMs: number } | null = null
 
   /**
-   * The compiler in the current JVM has compiled something, so a Run's compile
-   * costs a fraction of a second rather than the ~12 s first-compile bill. Reset
-   * whenever the JVM is replaced (Stop, a System.exit, a crash).
+   * The compiler has compiled something, so a Run's compile is as fast as it gets.
+   * For the one inside the JVM (the spare, ~12 s for a first compile) that ends
+   * whenever the JVM is replaced: Stop, a System.exit, a crash.
    */
   get isWarm(): boolean {
-    return this.compilerWarm
+    return this.compilerWarm || !!this.compiler?.isWarm
   }
   private compilerWarm = false
   private warmWaiters: (() => void)[] = []
@@ -220,6 +231,18 @@ export class JavaRuntime implements Runtime {
     this.onInternalLog = options.onInternalLog
     this.onIncident = options.onIncident
     this.loadJavaParser = options.loadJavaParser
+    const paths = options.compilerPaths ?? { compiler: '/app/java-compiler.bin', more: '/app/java-compiler-more.bin' }
+    this.compiler =
+      paths && JavaCompiler.supported()
+        ? new JavaCompiler({
+            workerUrl: this.workerUrl,
+            paths: { ...paths, boot: this.bootJarPath, junit: this.junitJarPath },
+            onProgress: (report) => {
+              if (this.active?.compiling) this.report(report)
+            },
+            onInternalLog: (entry) => this.onInternalLog?.(entry),
+          })
+        : null
   }
 
   /** Every .java entry can run under the debugger (see instrument.ts). */
@@ -228,7 +251,7 @@ export class JavaRuntime implements Runtime {
   }
 
   /**
-   * Start the JVM and warm the compiler. Idempotent: concurrent and repeated
+   * Start the JVM, and the compiler beside it. Idempotent: concurrent and repeated
    * calls share one boot, and calling it when already warm resolves
    * immediately. Every caller gets the progress of whichever boot is in flight,
    * including the silent respawn started by `kill()`.
@@ -239,6 +262,7 @@ export class JavaRuntime implements Runtime {
     // the shell can see: its progress reaches the caller's listener and the
     // shell's stall watchdog. Done inside run() it was ~26 s of a silent "Running".
     if (this.tainted && !(this.active && !this.active.ended)) this.replaceWorker()
+    this.compiler?.start()
     this.progressListeners.add(onProgress)
     if (this.booting && this.lastProgress) onProgress(this.lastProgress)
     const boot = this.booting ?? (this.booting = this.spawn())
@@ -262,6 +286,7 @@ export class JavaRuntime implements Runtime {
    */
   async whenWarm(onProgress: (p: ProgressReport) => void = () => {}): Promise<void> {
     await this.load(onProgress)
+    if (await this.compiler?.compile([{ path: 'WarshaWarm.java', content: 'class WarshaWarm {}' }], 'WarshaWarm.java')) return
     if (this.compilerWarm) return
     const warmed = new Promise<void>((resolve) => this.warmWaiters.push(resolve))
     this.worker?.postMessage({ type: 'warm-now' })
@@ -270,7 +295,8 @@ export class JavaRuntime implements Runtime {
 
   /**
    * Compiles the project ahead of the Run, in the background, so that Run finds
-   * it already built and only has to launch it (see prebuild in jvm.worker.js).
+   * it already built and only has to launch it (JavaCompiler.latest, or prebuild
+   * in jvm.worker.js when the JVM compiles).
    * Best effort and silent: errors are not reported (the Run reports its own),
    * and a Run always outranks it. Boots the engine if it is not up yet. A newer
    * call replaces a queued older one.
@@ -286,8 +312,10 @@ export class JavaRuntime implements Runtime {
         return
       }
       if (!entry.endsWith('.java') || !payload.some((file) => file.path === entry)) return
+      const outside = this.compiler?.compile(payload, entry)
       await this.load(() => {})
       this.scope ??= await tabScope()
+      if (await outside) return
       // A program running (or starting) owns the JVM; its own compile is what counts.
       if (this.starting || (this.active && !this.active.ended)) return
       this.worker?.postMessage({ type: 'prebuild', runId: this.nextRunId(), files: payload, entryPath: entry })
@@ -340,9 +368,10 @@ export class JavaRuntime implements Runtime {
       else ({ debug, sent } = result)
     }
 
+    // Started now, so that it runs beside whatever is left of the boot.
+    const compiled = this.compiler?.compile(sent, entry)
     await this.load(() => {})
-    const worker = this.worker
-    if (!worker) throw new Error('Java runtime is not ready.')
+    if (!this.worker) throw new Error('Java runtime is not ready.')
 
     const runId = this.nextRunId()
     const active: Active = { io, runId, ended: false, awaitingStdin: false, debug }
@@ -350,9 +379,9 @@ export class JavaRuntime implements Runtime {
     this.lastRun = null
     this.lastTests = null
 
-    // The compile happens INSIDE the run, and on a JVM that has not compiled
-    // yet it is the longest phase there is (~12s of ECJ class loading; see
-    // INTEGRATION.md). Keep reporting through it, or the console falls back to
+    // The compile happens INSIDE the run, and may still be waiting for its
+    // compiler to download, or be the JVM's own first one (~12s of ECJ class
+    // loading; see INTEGRATION.md). Keep reporting through it, or the console falls back to
     // its empty-state placeholder for the whole wait. Registered per run and
     // dropped in finish(), so a report can never outlive the run it describes.
     if (io.onProgress) {
@@ -367,15 +396,11 @@ export class JavaRuntime implements Runtime {
     // the program's working directory (bootstrap/Workspace.java), so
     // new Scanner(new File("data.txt")) finds the file beside Main.java.
     if (debugNote) io.onStderr(debugNote)
-    const runMessage = {
-      type: 'run',
-      runId,
+    void this.compileThenPost(active, compiled, {
       files: sent,
       entryPath: entry,
       debug: debug ? { bps: breakpointSpec(debug, opts?.debug?.breakpoints ?? []), entry: !!opts?.debug?.stopOnEntry } : undefined,
-    }
-    active.repost = () => this.worker?.postMessage(runMessage)
-    worker.postMessage(runMessage)
+    })
 
     const session: JavaRunSession = {
       kill: () => this.killSession(active),
@@ -384,6 +409,42 @@ export class JavaRuntime implements Runtime {
     }
     if (debug) session.debug = this.debugSession(active, debug)
     return session
+  }
+
+  /**
+   * Hands a run to the JVM: with its classes when the compiler outside made them,
+   * else with its sources, to compile there. A project with errors never gets
+   * that far.
+   */
+  private async compileThenPost(
+    active: Active,
+    compiled: Promise<CompileResult | null> | undefined,
+    run: { files: SourceFile[]; entryPath: string; debug?: { bps: string; entry: boolean } },
+  ): Promise<void> {
+    active.compiling = true
+    if (this.compiler?.progress) this.report(this.compiler.progress)
+    const result = (await compiled) ?? null
+    active.compiling = false
+    try {
+      // A no-op, unless the JVM crashed or was replaced meanwhile.
+      await this.load(() => {})
+    } catch (error) {
+      this.finish(1, crashNote(error instanceof Error ? error.message : String(error)))
+      return
+    }
+    if (active.ended || this.active !== active) return
+    if (result && !result.program) {
+      this.onDiagnostics(result.diagnostics)
+      this.onCompileFailed(1, result.ms)
+      return
+    }
+    const message = { type: 'run', runId: active.runId, ...run, program: result?.program ?? undefined }
+    active.repost = () => this.worker?.postMessage(message)
+    active.repost()
+  }
+
+  private report(report: ProgressReport): void {
+    for (const listener of this.progressListeners) listener(report)
   }
 
   // --- debugger ---------------------------------------------------------------
@@ -512,9 +573,11 @@ export class JavaRuntime implements Runtime {
       text: `java debugger: instrumented compile failed:\n${debug.diags.join('')}`,
       noise: false,
     })
-    const runId = this.nextRunId()
-    active.runId = runId
-    this.worker?.postMessage({ type: 'run', runId, files: debug.original, entryPath: debug.entry })
+    active.runId = this.nextRunId()
+    void this.compileThenPost(active, this.compiler?.compile(debug.original, debug.entry), {
+      files: debug.original,
+      entryPath: debug.entry,
+    })
   }
 
   /**
@@ -528,6 +591,7 @@ export class JavaRuntime implements Runtime {
    */
   dispose(): void {
     this.finish(null)
+    this.compiler?.stop()
     this.teardown()
   }
 
@@ -566,6 +630,7 @@ export class JavaRuntime implements Runtime {
       junitJarPath: this.junitJarPath,
       junitRunnerJarPath: this.junitRunnerJarPath,
       cdnBase: this.cdnBase,
+      compiledElsewhere: !!this.compiler?.usable,
     })
     return promise
   }
@@ -580,7 +645,7 @@ export class JavaRuntime implements Runtime {
           total: message.total,
         }
         this.lastProgress = report
-        for (const listener of this.progressListeners) listener(report)
+        this.report(report)
         return
       }
 
@@ -600,14 +665,7 @@ export class JavaRuntime implements Runtime {
         return
 
       case 'diag':
-        // Compiler diagnostics, on stderr like a real javac invocation. Paths
-        // are rewritten to the student's own file names first. A debug run's
-        // are held back: they quote the instrumented source (see debugFallback).
-        if (this.active?.debug && !this.active.debug.fallback) {
-          this.active.debug.diags.push(message.text)
-          return
-        }
-        this.active?.io.onStderr(studentPaths(message.text, this.active.runId))
+        if (this.active) this.onDiagnostics(studentPaths(message.text, this.active.runId))
         return
 
       case 'compiled':
@@ -648,12 +706,7 @@ export class JavaRuntime implements Runtime {
         return
 
       case 'compile-failed':
-        if (this.active?.debug && !this.active.debug.fallback && !this.active.ended) {
-          this.debugFallback(this.active, this.active.debug)
-          return
-        }
-        this.lastRun = { compileMs: message.compileMs, runMs: 0 }
-        this.finish(message.code === 0 ? 1 : message.code)
+        this.onCompileFailed(message.code, message.compileMs)
         return
 
       case 'done':
@@ -695,6 +748,26 @@ export class JavaRuntime implements Runtime {
         for (const resolve of this.warmWaiters.splice(0)) resolve()
         return
     }
+  }
+
+  /**
+   * Compiler diagnostics, on stderr like a real javac invocation, with the
+   * student's own file names. A debug run's are held back: they quote the
+   * instrumented source (see debugFallback).
+   */
+  private onDiagnostics(text: string): void {
+    const debug = this.active?.debug
+    if (debug && !debug.fallback) debug.diags.push(text)
+    else this.active?.io.onStderr(text)
+  }
+
+  private onCompileFailed(code: number, compileMs: number): void {
+    if (this.active?.debug && !this.active.debug.fallback && !this.active.ended) {
+      this.debugFallback(this.active, this.active.debug)
+      return
+    }
+    this.lastRun = { compileMs, runMs: 0 }
+    this.finish(code === 0 ? 1 : code)
   }
 
   /**
@@ -787,11 +860,15 @@ export class JavaRuntime implements Runtime {
 
   private killSession(active: Active): void {
     if (active.ended) return
+    const compiling = active.compiling
     // terminate() is the only kill CheerpJ has: there is no interrupt, and a
     // Java loop that performs no I/O never yields. It stops a spinning JVM in
     // well under a millisecond and cannot be refused.
     this.finish(null)
-    this.replaceWorker()
+    // Nothing of this run has reached the JVM yet: it is as good as new. The
+    // compiler may be stuck, unless it is only still being downloaded.
+    if (!compiling) this.replaceWorker()
+    else if (this.compiler?.isWarm) this.compiler.stop()
   }
 
   private writeStdin(active: Active, line: string): void {

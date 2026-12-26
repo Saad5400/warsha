@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Build warsha-boot.jar -- the Warsha Java bootstrap (Bridge, Build, Launcher,
-# Platform, Server, Traces), compiled ahead of time and deployed as a static
+# Platform, Program, Server, Traces), compiled ahead of time and deployed as a static
 # asset next to ecj.jar.
 #
 # WHY PREBUILT, and why a JAR specifically
@@ -45,26 +45,12 @@ if ! command -v "$JAVAC" >/dev/null 2>&1; then
   exit 1
 fi
 
-# Build.java imports ECJ's BatchCompiler, so javac needs ecj.jar on -cp. Look in
-# the DESTINATION first: fetch-compiler.sh takes the same argument this script
-# does and puts the jar there, so on a clean checkout (CI) that is the only copy
-# -- runtimes/java/ecj.jar exists only on a machine that has also run the
-# harness. Getting this backwards is what broke the first Java 17 deploy.
-ECJ=""
-for candidate in "$(dirname "$DEST")/ecj.jar" "$here/ecj.jar"; do
-  if [ -f "$candidate" ]; then ECJ="$candidate"; break; fi
-done
-if [ -z "$ECJ" ]; then
-  echo "ecj.jar missing -- run ./fetch-compiler.sh ${1:-} first (Build imports ECJ's BatchCompiler)" >&2
-  exit 1
-fi
-
 OUT="$(mktemp -d)"
 trap 'rm -rf "$OUT"' EXIT
 
-echo "==> javac --release 17 -Werror  (src/bootstrap, -cp $ECJ)"
+echo "==> javac --release 17 -Werror  (src/bootstrap)"
 "$JAVAC" --release 17 -encoding UTF-8 -Xlint:all -Werror \
-  -cp "$ECJ" -d "$OUT" "$here"/src/bootstrap/*.java
+  -d "$OUT" "$here"/src/bootstrap/*.java
 
 echo "==> jar"
 "$JAR" --create --file "$DEST" -C "$OUT" .

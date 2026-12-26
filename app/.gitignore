@@ -9,6 +9,8 @@ dist
 # runtimes/java/fetch-compiler.sh (*.jar is gitignored repo-wide for licensing).
 public/warsha-jvm.worker.js
 public/ecj.jar
+public/java-compiler.bin
+public/java-compiler-more.bin
 # The C# engine bundle (dotnet _framework + module worker), built + staged by
 # runtimes/csharp/build.sh. Large build product, never a source of truth.
 public/warsha-dotnet/

@@ -335,6 +335,8 @@ await page.waitForFunction(
   () => (document.querySelector('[aria-label="Program output"]')?.innerText.match(/spin/g) || []).length > 20,
   null, { timeout: 240000 })
 pass('infinite loop is running', 'many "spin" lines streaming')
+// The program is up within useRunner's SWAP_GUARD_MS, in which Stop ignores a double tap on Run.
+await page.waitForTimeout(1000)
 await stopBtn().click()
 await hasOut('Stopped.')
 pass('Stop killed the infinite loop', 'Stopped. Your files are all saved.')

@@ -1007,7 +1007,7 @@ function Ide({ report }: { report: CapabilityReport }) {
     if (!entryPath || !candidates.includes(entryPath)) setEntryPath(candidates[0])
   }, [candidates, entryPath])
 
-  // Java only: ECJ's ~12s cold JVM load is irreducible (see runtimes/java/INTEGRATION.md), so pre-warming
+  // Java only: a cold JVM takes seconds to boot (see runtimes/java/INTEGRATION.md), so pre-warming
   // saves real wait time; its ~1MB+3MB engine is small, where Python/C# would pull tens of MB unasked.
   // 600ms delay balances not blocking first paint against finishing before the student reads their code.
   // Silent on purpose (progress UI belongs to an explicit run); load() is idempotent so Run's call just joins this one.
