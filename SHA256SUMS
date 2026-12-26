@@ -8,4 +8,6 @@ c15f5b12d9b8da8eaa38004528521aa8fbdf532e5d1ded5c362465b59a0e83cc  clang/clang-16
 4409469048ee98b49e16eba3b8d343b2ddbaca0699ae0cc4789dbc53bc2fff97  clang/clang-16.gz.07.bin
 7cfd03c8f02c7a0fbf41e22a7534189c40dd06feace6dd63a547477d01ce3b0c  clang/clang-16.gz.08.bin
 d0d43f8e2d7003e5efed612e2cbb5f01870043397d8f1bbe536fd9128f4fcbf7  java/ecj-3.46.0.bin
+3466a6121032efa5777559f01ef295c64ece00a2f37352248b94201f3522f64c  java/java-compiler-1.bin
+e40276073d93bb945219c77b726cdfc59fdbe871b1ad0c0bd618281336b313c6  java/java-compiler-more-1.bin
 b016ef6b1c3454d6d7c2c88ce081dabf289699686af6622d6e4e2e1b54b4a2fc  java/junit-platform-console-standalone-1.11.4.bin
